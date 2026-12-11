@@ -1,0 +1,25 @@
+{{define "history.html"}}{{template "head" .}}
+<h1>Late hours</h1>
+<p class="muted small">Last agent or human message of each night, 18:00 to 06:00. The dark line is your declared bedtime. For your own use; nothing is judged.</p>
+
+<div class="hist">
+  <div class="axis"><span></span><div class="ticks">{{range .Axis}}<span>{{.}}</span>{{end}}</div><span></span></div>
+  {{range .Nights}}
+  <div class="hrow" title="{{day .Night.Evening}}{{if not .Last.IsZero}}: last message {{hm .Last}}{{end}}{{if .Late}}, {{.Late}} prompts after bedtime{{end}}">
+    <span>{{day .Night.Evening}}</span>
+    <div class="track">
+      {{if not .Last.IsZero}}<div class="fill" style="width: {{pct (plus1 (bkt .Night .Last))}}%"></div>{{end}}
+      <div class="bed" style="left: {{pct (bkt .Night .Night.Bedtime)}}%"></div>
+    </div>
+    <span class="muted">{{if not .Last.IsZero}}{{hm .Last}}{{end}}</span>
+  </div>
+  {{end}}
+</div>
+
+<h2>Prompts you typed after bedtime</h2>
+<table>
+  <tr><th>Week of</th><th>After bedtime</th><th>Evenings with prompts</th></tr>
+  {{range .Weeks}}<tr><td>{{day .Start}}</td><td>{{.Late}}</td><td>{{.Nights}}</td></tr>{{end}}
+</table>
+<p class="muted small">Only prompts you typed count, not tool-driven turns. Wind-down lead time: {{.Lead}} min.</p>
+{{template "foot" .}}{{end}}

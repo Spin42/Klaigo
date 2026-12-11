@@ -1,0 +1,54 @@
+{{define "projects.html"}}{{template "head" .}}
+<h1>Projects</h1>
+<p>Seen in the last 14 days: {{len .Projects}}. Active: {{.Active}}. Your limit: {{.Limit}}.</p>
+<p class="muted small">A project is a repository root or a working directory. Rename, merge, park with a restart condition, or kill with a reason.</p>
+
+{{$all := .Projects}}
+{{range .Projects}}
+<div class="card">
+  <div class="row" style="justify-content:space-between">
+    <strong>{{.Label}}</strong>
+    <span class="tag">{{.State}}{{if .Note}}: {{.Note}}{{end}}</span>
+  </div>
+  <p class="muted small">{{.Sessions}} sessions · last {{ago .LastAt}} · {{.Harnesses}}{{if .OpenLoops}} · {{.OpenLoops}} open items{{end}}</p>
+  <p class="muted small">{{range $i, $d := .Dirs}}{{if $i}}, {{end}}{{$d}}{{end}}</p>
+  <details>
+    <summary>Decide</summary>
+    {{if ne .State "active"}}
+    <form method="post" action="/projects/{{.ID}}" class="row" style="margin-top:8px">
+      <button name="action" value="active">Make active again</button>
+    </form>
+    {{end}}
+    {{if ne .State "parked"}}
+    <form method="post" action="/projects/{{.ID}}" style="margin-top:8px">
+      <label for="park{{.ID}}">Park: restart when…</label>
+      <div class="row"><input type="text" id="park{{.ID}}" name="note" required maxlength="200" style="flex:1">
+      <button name="action" value="parked">Park</button></div>
+    </form>
+    {{end}}
+    {{if ne .State "killed"}}
+    <form method="post" action="/projects/{{.ID}}" style="margin-top:8px">
+      <label for="kill{{.ID}}">Kill: reason</label>
+      <div class="row"><input type="text" id="kill{{.ID}}" name="note" required maxlength="200" style="flex:1">
+      <button name="action" value="killed">Kill</button></div>
+    </form>
+    {{end}}
+    <form method="post" action="/projects/{{.ID}}" style="margin-top:8px">
+      <label for="label{{.ID}}">Rename</label>
+      <div class="row"><input type="text" id="label{{.ID}}" name="label" value="{{.Label}}" maxlength="80" style="flex:1">
+      <button name="action" value="rename">Rename</button></div>
+    </form>
+    {{$me := .ID}}
+    <form method="post" action="/projects/{{.ID}}" style="margin-top:8px">
+      <label for="merge{{.ID}}">Merge into</label>
+      <div class="row"><select id="merge{{.ID}}" name="into" style="flex:1">
+        {{range $all}}{{if ne .ID $me}}<option value="{{.ID}}">{{.Label}}</option>{{end}}{{end}}
+      </select>
+      <button name="action" value="merge">Merge</button></div>
+    </form>
+  </details>
+</div>
+{{else}}
+<p class="muted">No sessions seen in the last 14 days.</p>
+{{end}}
+{{template "foot" .}}{{end}}

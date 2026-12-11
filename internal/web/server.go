@@ -1,0 +1,410 @@
+// Package web serves klaigo's local pages on 127.0.0.1: the brain dump, the
+// morning view, the project ledger, the late-hours history and settings.
+package web
+
+import (
+	"crypto/subtle"
+	"database/sql"
+	"embed"
+	"html/template"
+	"log"
+	"net"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/klaigo/klaigo/internal/app"
+	"github.com/klaigo/klaigo/internal/night"
+	"github.com/klaigo/klaigo/internal/report"
+	"github.com/klaigo/klaigo/internal/store"
+)
+
+//go:embed templates/*.html
+var files embed.FS
+
+const cookieName = "klaigo"
+
+// SkipFunc records "not tonight" for a night.
+type SkipFunc func(st *store.Store, nightKey string, now time.Time, via string) error
+
+type Server struct {
+	st    *store.Store
+	token string
+	port  int
+	skip  SkipFunc
+	t     *template.Template
+	mux   *http.ServeMux
+}
+
+func New(st *store.Store, token string, port int, skip SkipFunc) *Server {
+	s := &Server{st: st, token: token, port: port, skip: skip, mux: http.NewServeMux()}
+	s.t = template.Must(template.New("").Funcs(template.FuncMap{
+		"hm":    func(t time.Time) string { return t.Format("15:04") },
+		"day":   func(t time.Time) string { return t.Format("Mon 02 Jan") },
+		"ago":   ago,
+		"pct":   func(b int) int { return b * 100 / 24 },
+		"bkt":   report.Bucket,
+		"plus1": func(i int) int { return i + 1 },
+	}).ParseFS(files, "templates/*.html"))
+
+	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("ok\n")) })
+	s.mux.HandleFunc("GET /k/{token}/{page...}", s.login)
+	s.mux.HandleFunc("GET /{$}", s.auth(s.home))
+	s.mux.HandleFunc("GET /dump", s.auth(s.dumpPage))
+	s.mux.HandleFunc("POST /dump", s.auth(s.dumpSave))
+	s.mux.HandleFunc("POST /skip", s.auth(s.skipTonight))
+	s.mux.HandleFunc("GET /morning", s.auth(s.morningPage))
+	s.mux.HandleFunc("POST /items/{id}", s.auth(s.itemResolve))
+	s.mux.HandleFunc("GET /projects", s.auth(s.projectsPage))
+	s.mux.HandleFunc("POST /projects/{id}", s.auth(s.projectAction))
+	s.mux.HandleFunc("GET /history", s.auth(s.historyPage))
+	s.mux.HandleFunc("GET /settings", s.auth(s.settingsPage))
+	s.mux.HandleFunc("POST /settings", s.auth(s.settingsSave))
+	s.mux.HandleFunc("POST /wipe", s.auth(s.wipe))
+	return s
+}
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// Only loopback host names: a DNS-rebinding page arrives with its own host.
+	host, _, err := net.SplitHostPort(r.Host)
+	if err != nil {
+		host = r.Host
+	}
+	if host != "127.0.0.1" && host != "localhost" {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	w.Header().Set("X-Frame-Options", "DENY")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'")
+	s.mux.ServeHTTP(w, r)
+}
+
+func (s *Server) login(w http.ResponseWriter, r *http.Request) {
+	if subtle.ConstantTimeCompare([]byte(r.PathValue("token")), []byte(s.token)) != 1 {
+		http.Error(w, "this link is out of date; run: klaigo open", http.StatusForbidden)
+		return
+	}
+	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: s.token, Path: "/", HttpOnly: true,
+		SameSite: http.SameSiteStrictMode, MaxAge: 400 * 24 * 3600})
+	http.Redirect(w, r, "/"+r.PathValue("page"), http.StatusSeeOther)
+}
+
+func (s *Server) auth(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		c, err := r.Cookie(cookieName)
+		if err != nil || subtle.ConstantTimeCompare([]byte(c.Value), []byte(s.token)) != 1 {
+			http.Error(w, "open klaigo from its notification or run: klaigo open", http.StatusUnauthorized)
+			return
+		}
+		if r.Method == http.MethodPost {
+			if o := r.Header.Get("Origin"); o != "" && o != "null" &&
+				o != "http://127.0.0.1:"+strconv.Itoa(s.port) && o != "http://localhost:"+strconv.Itoa(s.port) {
+				http.Error(w, "forbidden", http.StatusForbidden)
+				return
+			}
+			if err := r.ParseForm(); err != nil {
+				http.Error(w, "bad form", http.StatusBadRequest)
+				return
+			}
+		}
+		h(w, r)
+	}
+}
+
+func (s *Server) render(w http.ResponseWriter, name string, data map[string]any) {
+	data["Page"] = name
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := s.t.ExecuteTemplate(w, name+".html", data); err != nil {
+		log.Printf("render %s: %v", name, err)
+	}
+}
+
+func (s *Server) tonight(now time.Time) (app.Settings, night.Night) {
+	cfg := app.LoadSettings()
+	return cfg, night.Of(now, cfg, app.EffectiveLead(cfg))
+}
+
+// ---- home
+
+func (s *Server) home(w http.ResponseWriter, r *http.Request) {
+	now := app.Now()
+	cfg, n := s.tonight(now)
+	first, decisions, _ := s.st.OpenItems(now)
+	s.render(w, "home", map[string]any{
+		"Night": n, "Now": now, "Closed": s.st.NightClosed(n.Key), "InWindDown": n.InWindDown(now),
+		"Active": s.st.ActiveCount(now.AddDate(0, 0, -14)), "Limit": cfg.ActiveLimit,
+		"First": first, "Decisions": decisions, "Lead": app.EffectiveLead(cfg),
+	})
+}
+
+// ---- dump
+
+type dumpRow struct {
+	ID       int64
+	Opened   int64
+	Closed   sql.NullInt64
+	Skipped  bool
+	Body     string
+}
+
+func (s *Server) dumpPage(w http.ResponseWriter, r *http.Request) {
+	now := app.Now()
+	cfg, n := s.tonight(now)
+	if s.st.NightClosed(n.Key) {
+		s.render(w, "closed", s.closedData(n.Key))
+		return
+	}
+	var d dumpRow
+	err := s.st.DB.QueryRow(`SELECT id, opened_at FROM dumps WHERE night = ? AND closed_at IS NULL AND skipped = 0
+ORDER BY id DESC LIMIT 1`, n.Key).Scan(&d.ID, &d.Opened)
+	if err == sql.ErrNoRows {
+		res, err := s.st.DB.Exec(`INSERT INTO dumps(night, opened_at) VALUES (?, ?)`, n.Key, now.Unix())
+		if err != nil {
+			http.Error(w, err.Error(), 500)
+			return
+		}
+		d.ID, _ = res.LastInsertId()
+		d.Opened = now.Unix()
+		_ = s.st.Event(now, "dump_opened", "", "", map[string]any{"night": n.Key})
+	}
+	ps, _ := s.st.Projects(now.AddDate(0, 0, -14))
+	s.render(w, "dump", map[string]any{
+		"Night": n, "DumpID": d.ID, "Elapsed": now.Unix() - d.Opened, "Projects": activeOnly(ps), "Bedtime": n.Bedtime,
+		"Lead": app.EffectiveLead(cfg),
+	})
+}
+
+func activeOnly(ps []store.Project) []store.Project {
+	var out []store.Project
+	for _, p := range ps {
+		if p.State == "active" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func (s *Server) dumpSave(w http.ResponseWriter, r *http.Request) {
+	now := app.Now()
+	_, n := s.tonight(now)
+	id, _ := strconv.ParseInt(r.FormValue("dump"), 10, 64)
+	var opened int64
+	if s.st.DB.QueryRow(`SELECT opened_at FROM dumps WHERE id = ? AND closed_at IS NULL`, id).Scan(&opened) != nil {
+		http.Redirect(w, r, "/dump", http.StatusSeeOther)
+		return
+	}
+	body := strings.TrimSpace(r.FormValue("body"))
+	err := s.st.Tx(func(st *store.Store) error {
+		if _, err := st.DB.Exec(`UPDATE dumps SET body = ?, closed_at = ? WHERE id = ?`, body, now.Unix(), id); err != nil {
+			return err
+		}
+		add := func(kind, text string, project int64) error {
+			text = strings.TrimSpace(text)
+			if text == "" {
+				return nil
+			}
+			_, err := st.DB.Exec(`INSERT INTO items(dump_id, kind, text, project_id, created_at) VALUES (?, ?, ?, ?, ?)`,
+				id, kind, text, store.NullID(project), now.Unix())
+			return err
+		}
+		fp, _ := strconv.ParseInt(r.FormValue("first_project"), 10, 64)
+		if err := add("first_step", r.FormValue("first_step"), fp); err != nil {
+			return err
+		}
+		for i := 1; i <= 3; i++ {
+			if err := add("decision", r.FormValue("decision"+strconv.Itoa(i)), 0); err != nil {
+				return err
+			}
+		}
+		// Duration and size only: the text itself is never logged.
+		return st.Event(now, "dump_closed", "", "", map[string]any{
+			"night": n.Key, "seconds": now.Unix() - opened, "chars": len([]rune(body)),
+		})
+	})
+	if err != nil {
+		http.Error(w, err.Error(), 500)
+		return
+	}
+	http.Redirect(w, r, "/dump", http.StatusSeeOther)
+}
+
+func (s *Server) closedData(nightKey string) map[string]any {
+	var first string
+	var skipped bool
+	_ = s.st.DB.QueryRow(`SELECT MAX(skipped) FROM dumps WHERE night = ?`, nightKey).Scan(&skipped)
+	_ = s.st.DB.QueryRow(`SELECT i.text FROM items i JOIN dumps d ON d.id = i.dump_id
+WHERE d.night = ? AND i.kind = 'first_step' ORDER BY i.id DESC LIMIT 1`, nightKey).Scan(&first)
+	return map[string]any{"First": first, "Skipped": skipped}
+}
+
+func (s *Server) skipTonight(w http.ResponseWriter, r *http.Request) {
+	now := app.Now()
+	_, n := s.tonight(now)
+	if err := s.skip(s.st, n.Key, now, "web"); err != nil {
+		http.Error(w, err.Error(), 500)
+		return
+	}
+	http.Redirect(w, r, "/dump", http.StatusSeeOther)
+}
+
+// ---- morning
+
+func (s *Server) morningPage(w http.ResponseWriter, r *http.Request) {
+	now := app.Now()
+	cfg := app.LoadSettings()
+	first, decisions, _ := s.st.OpenItems(now)
+	if key := night.MorningKey(now, cfg); key != "" && (first != nil || len(decisions) > 0) {
+		if ok, _ := s.st.Claim("morning:"+key, "web", now); ok {
+			_ = s.st.Event(now, "morning_shown", "", "", map[string]any{"via": "web"})
+		}
+	}
+	s.render(w, "morning", map[string]any{"First": first, "Decisions": decisions})
+}
+
+func (s *Server) itemResolve(w http.ResponseWriter, r *http.Request) {
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	res := r.FormValue("resolution")
+	if res != "done" && res != "dropped" {
+		http.Error(w, "bad resolution", 400)
+		return
+	}
+	now := app.Now()
+	_, _ = s.st.DB.Exec(`UPDATE items SET resolved_at = ?, resolution = ? WHERE id = ? AND resolved_at IS NULL`, now.Unix(), res, id)
+	_ = s.st.Event(now, "item_"+res, "", "", map[string]any{"item": id})
+	back := r.FormValue("back")
+	if back != "/" {
+		back = "/morning"
+	}
+	http.Redirect(w, r, back, http.StatusSeeOther)
+}
+
+// ---- projects
+
+func (s *Server) projectsPage(w http.ResponseWriter, r *http.Request) {
+	now := app.Now()
+	cfg := app.LoadSettings()
+	ps, err := s.st.Projects(now.AddDate(0, 0, -14))
+	if err != nil {
+		http.Error(w, err.Error(), 500)
+		return
+	}
+	active := 0
+	for _, p := range ps {
+		if p.State == "active" {
+			active++
+		}
+	}
+	s.render(w, "projects", map[string]any{"Projects": ps, "Active": active, "Limit": cfg.ActiveLimit, "Now": now})
+}
+
+func (s *Server) projectAction(w http.ResponseWriter, r *http.Request) {
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	now := app.Now()
+	note := strings.TrimSpace(r.FormValue("note"))
+	var err error
+	switch r.FormValue("action") {
+	case "rename":
+		if l := strings.TrimSpace(r.FormValue("label")); l != "" {
+			_, err = s.st.DB.Exec(`UPDATE projects SET label = ? WHERE id = ?`, l, id)
+		}
+	case "active":
+		err = s.st.SetProjectState(id, "active", "", now)
+	case "parked":
+		err = s.st.SetProjectState(id, "parked", note, now)
+	case "killed":
+		err = s.st.SetProjectState(id, "killed", note, now)
+	case "merge":
+		into, _ := strconv.ParseInt(r.FormValue("into"), 10, 64)
+		if into != 0 {
+			err = s.st.MergeProject(id, into, now)
+		}
+	default:
+		http.Error(w, "unknown action", 400)
+		return
+	}
+	if err != nil {
+		http.Error(w, err.Error(), 500)
+		return
+	}
+	http.Redirect(w, r, "/projects", http.StatusSeeOther)
+}
+
+// ---- history
+
+func (s *Server) historyPage(w http.ResponseWriter, r *http.Request) {
+	now := app.Now()
+	cfg := app.LoadSettings()
+	ns := report.Nights(s.st, cfg, now, 28)
+	s.render(w, "history", map[string]any{"Nights": ns, "Weeks": report.Weeks(ns), "Lead": app.EffectiveLead(cfg),
+		"Axis": []string{"18:00", "20:00", "22:00", "00:00", "02:00", "04:00"}})
+}
+
+// ---- settings
+
+func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
+	cfg := app.LoadSettings()
+	p, _ := app.LoadPolicy()
+	s.render(w, "settings", map[string]any{"S": cfg, "Derived": p.LeadMinutes, "Saved": r.URL.Query().Get("saved") != "",
+		"Wiped": r.URL.Query().Get("wiped") != "", "Error": r.URL.Query().Get("error")})
+}
+
+func (s *Server) settingsSave(w http.ResponseWriter, r *http.Request) {
+	cfg := app.LoadSettings()
+	wd, we := strings.TrimSpace(r.FormValue("bedtime_weekday")), strings.TrimSpace(r.FormValue("bedtime_weekend"))
+	if !night.ValidClock(wd) || !night.ValidClock(we) {
+		http.Redirect(w, r, "/settings?error=Bedtimes+use+HH:MM", http.StatusSeeOther)
+		return
+	}
+	cfg.BedtimeWeekday, cfg.BedtimeWeekend = wd, we
+	cfg.LeadMinutes = clampInt(r.FormValue("lead_minutes"), 0, 180)
+	cfg.MorningHour = clampInt(r.FormValue("morning_hour"), 3, 11)
+	cfg.ActiveLimit = clampInt(r.FormValue("active_limit"), 1, 50)
+	cfg.DumpRetention = clampInt(r.FormValue("dump_retention_days"), 1, 3650)
+	cfg.WindDown = r.FormValue("wind_down") == "on"
+	cfg.Steering = r.FormValue("steering") == "on"
+	cfg.Desktop = r.FormValue("desktop") == "on"
+	if err := app.SaveSettings(cfg); err != nil {
+		http.Error(w, err.Error(), 500)
+		return
+	}
+	_ = s.st.Event(app.Now(), "settings_saved", "", "", map[string]any{"wind_down": cfg.WindDown, "steering": cfg.Steering})
+	http.Redirect(w, r, "/settings?saved=1", http.StatusSeeOther)
+}
+
+func (s *Server) wipe(w http.ResponseWriter, r *http.Request) {
+	_ = s.st.Tx(func(st *store.Store) error {
+		if _, err := st.DB.Exec(`DELETE FROM items`); err != nil {
+			return err
+		}
+		_, err := st.DB.Exec(`DELETE FROM dumps`)
+		return err
+	})
+	_, _ = s.st.DB.Exec(`VACUUM`)
+	_ = s.st.Event(app.Now(), "dumps_wiped", "", "", nil)
+	http.Redirect(w, r, "/settings?wiped=1", http.StatusSeeOther)
+}
+
+func clampInt(v string, lo, hi int) int {
+	n, err := strconv.Atoi(strings.TrimSpace(v))
+	if err != nil || n < lo {
+		return lo
+	}
+	if n > hi {
+		return hi
+	}
+	return n
+}
+
+func ago(t time.Time) string {
+	d := app.Now().Sub(t)
+	switch {
+	case d < time.Hour:
+		return strconv.Itoa(int(d.Minutes())) + " min ago"
+	case d < 48*time.Hour:
+		return strconv.Itoa(int(d.Hours())) + " h ago"
+	default:
+		return strconv.Itoa(int(d.Hours()/24)) + " days ago"
+	}
+}

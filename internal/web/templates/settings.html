@@ -1,0 +1,33 @@
+{{define "settings.html"}}{{template "head" .}}
+<h1>Settings</h1>
+{{if .Saved}}<p class="muted">Saved.</p>{{end}}
+{{if .Wiped}}<p class="muted">All dumps and their items were deleted.</p>{{end}}
+{{if .Error}}<p>{{.Error}}</p>{{end}}
+
+<form method="post" action="/settings">
+  <div class="grid2">
+    <div><label for="bw">Bedtime, Sunday to Thursday nights</label>
+      <input type="time" id="bw" name="bedtime_weekday" value="{{.S.BedtimeWeekday}}"></div>
+    <div><label for="be">Bedtime, Friday and Saturday nights</label>
+      <input type="time" id="be" name="bedtime_weekend" value="{{.S.BedtimeWeekend}}"></div>
+    <div><label for="lead">Wind-down lead time, minutes (0 = from your turn durations{{if .Derived}}, now {{.Derived}}{{end}})</label>
+      <input type="number" id="lead" name="lead_minutes" min="0" max="180" value="{{.S.LeadMinutes}}"></div>
+    <div><label for="mh">Morning starts at (hour)</label>
+      <input type="number" id="mh" name="morning_hour" min="3" max="11" value="{{.S.MorningHour}}"></div>
+    <div><label for="al">Active project limit</label>
+      <input type="number" id="al" name="active_limit" min="1" max="50" value="{{.S.ActiveLimit}}"></div>
+    <div><label for="ret">Delete dumps after (days)</label>
+      <input type="number" id="ret" name="dump_retention_days" min="1" max="3650" value="{{.S.DumpRetention}}"></div>
+  </div>
+  <label class="check"><input type="checkbox" name="wind_down" {{if .S.WindDown}}checked{{end}}> Wind-down offer each night</label>
+  <label class="check"><input type="checkbox" name="desktop" {{if .S.Desktop}}checked{{end}}> Desktop notification</label>
+  <label class="check"><input type="checkbox" name="steering" {{if .S.Steering}}checked{{end}}> Tell the agent it is the last task of the night (one line, once a night)</label>
+  <div class="actions"><button type="submit" class="primary">Save</button></div>
+</form>
+
+<h2>Your data</h2>
+<p class="muted small">Everything stays on this machine. Session data is metadata only: project, times, counts. Dumps are your own text, kept for the days set above.</p>
+<form method="post" action="/wipe" onsubmit="return confirm('Delete every dump and its items now?')">
+  <button type="submit">Delete all dumps now</button>
+</form>
+{{template "foot" .}}{{end}}

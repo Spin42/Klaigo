@@ -1,0 +1,84 @@
+{{define "head"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>klaigo</title>
+<style>
+:root {
+  --bg: #f7f6f3; --surface: #ffffff; --text: #23221f; --muted: #6f6c64; --line: #e2dfd8;
+  --accent: #3d5a80; --accent-text: #ffffff; --bar: #9db0c8; --mark: #23221f; --soft: #eeece6;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #161719; --surface: #1f2023; --text: #e7e5df; --muted: #9a978f; --line: #2f3034;
+    --accent: #8fb0d6; --accent-text: #101114; --bar: #4c6584; --mark: #e7e5df; --soft: #26272b;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #161719; --surface: #1f2023; --text: #e7e5df; --muted: #9a978f; --line: #2f3034;
+  --accent: #8fb0d6; --accent-text: #101114; --bar: #4c6584; --mark: #e7e5df; --soft: #26272b;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 680px; margin: 0 auto; padding: 24px 16px 64px; }
+nav { display: flex; gap: 16px; flex-wrap: wrap; font-size: 14px; margin-bottom: 32px; color: var(--muted); }
+nav a { color: var(--muted); text-decoration: none; }
+nav a.on { color: var(--text); font-weight: 600; }
+h1 { font-size: 22px; font-weight: 600; margin: 0 0 8px; }
+h2 { font-size: 16px; font-weight: 600; margin: 32px 0 8px; }
+p { margin: 0 0 12px; }
+.muted { color: var(--muted); }
+.small { font-size: 14px; }
+textarea, input[type=text], input[type=number], input[type=time], select {
+  width: 100%; font: inherit; color: var(--text); background: var(--surface);
+  border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; }
+textarea { min-height: 280px; resize: vertical; line-height: 1.6; }
+input:focus, textarea:focus, select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+label { display: block; font-size: 14px; color: var(--muted); margin: 16px 0 4px; }
+button { font: inherit; border-radius: 6px; padding: 8px 14px; cursor: pointer;
+  border: 1px solid var(--line); background: var(--surface); color: var(--text); }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+button.link { border: none; background: none; color: var(--muted); padding: 8px 4px; text-decoration: underline; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.actions { display: flex; gap: 12px; align-items: center; margin-top: 24px; flex-wrap: wrap; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 16px; margin: 12px 0; }
+.item { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; padding: 10px 0;
+  border-bottom: 1px solid var(--line); }
+.item:last-child { border-bottom: none; }
+.tag { font-size: 12px; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 1px 6px; }
+.closing { font-size: 20px; margin-top: 48px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
+@media (max-width: 520px) { .grid2 { grid-template-columns: 1fr; } }
+.check { display: flex; gap: 8px; align-items: center; color: var(--text); font-size: 15px; }
+.check input { width: auto; }
+details summary { cursor: pointer; color: var(--muted); font-size: 14px; margin-top: 8px; }
+.hist { font-size: 13px; }
+.hrow { display: grid; grid-template-columns: 88px 1fr 48px; gap: 8px; align-items: center; height: 22px; }
+.track { position: relative; height: 10px; background: var(--soft); border-radius: 3px; }
+.fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--bar); border-radius: 3px; }
+.bed { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--mark); }
+.axis { display: grid; grid-template-columns: 88px 1fr 48px; gap: 8px; color: var(--muted); font-size: 12px; }
+.axis div.ticks { display: flex; justify-content: space-between; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+td, th { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line); }
+</style>
+</head>
+<body>
+<main>
+<nav>
+  <a href="/" class="{{if eq .Page "home"}}on{{end}}">klaigo</a>
+  <a href="/dump" class="{{if or (eq .Page "dump") (eq .Page "closed")}}on{{end}}">Dump</a>
+  <a href="/morning" class="{{if eq .Page "morning"}}on{{end}}">Morning</a>
+  <a href="/projects" class="{{if eq .Page "projects"}}on{{end}}">Projects</a>
+  <a href="/history" class="{{if eq .Page "history"}}on{{end}}">Late hours</a>
+  <a href="/settings" class="{{if eq .Page "settings"}}on{{end}}">Settings</a>
+</nav>
+{{end}}
+
+{{define "foot"}}
+</main>
+</body>
+</html>
+{{end}}

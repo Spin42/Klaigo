@@ -1,0 +1,62 @@
+{{define "dump.html"}}{{template "head" .}}
+<h1>Brain dump</h1>
+<p class="muted small">Bedtime {{hm .Bedtime}}. About five minutes. Write whatever is still in your head; nothing here is sent anywhere. <span id="elapsed"></span></p>
+
+<form method="post" action="/dump" id="dumpform">
+  <input type="hidden" name="dump" value="{{.DumpID}}">
+  <label for="body" id="prompt1">Anything you're afraid to forget?</label>
+  <textarea id="body" name="body" autofocus></textarea>
+  <p class="muted small" id="prompt2" hidden>Anything you're still turning over?</p>
+
+  <label for="first_step">First step tomorrow</label>
+  <div class="grid2">
+    <input type="text" id="first_step" name="first_step" maxlength="200" placeholder="One concrete step">
+    <select name="first_project" aria-label="Project for the first step">
+      <option value="0">No project</option>
+      {{range .Projects}}<option value="{{.ID}}">{{.Label}}</option>{{end}}
+    </select>
+  </div>
+
+  <label>Decisions still open <span class="muted">(up to three, optional)</span></label>
+  <input type="text" name="decision1" maxlength="200" aria-label="Open decision 1">
+  <input type="text" name="decision2" maxlength="200" aria-label="Open decision 2" style="margin-top:8px">
+  <input type="text" name="decision3" maxlength="200" aria-label="Open decision 3" style="margin-top:8px">
+
+  <div class="actions">
+    <button type="submit" class="primary">Park it</button>
+    <button type="submit" class="link" formaction="/skip" formnovalidate>Not tonight</button>
+  </div>
+</form>
+
+<script>
+(function () {
+  var start = Date.now() - {{.Elapsed}} * 1000;
+  var el = document.getElementById("elapsed");
+  var p2 = document.getElementById("prompt2");
+  var body = document.getElementById("body");
+  var key = "klaigo-draft-{{.DumpID}}";
+  try { var d = localStorage.getItem(key); if (d) body.value = d; } catch (e) {}
+  body.addEventListener("input", function () { try { localStorage.setItem(key, body.value); } catch (e) {} });
+  document.getElementById("dumpform").addEventListener("submit", function () {
+    try { localStorage.removeItem(key); } catch (e) {}
+  });
+  function tick() {
+    var m = Math.floor((Date.now() - start) / 60000);
+    el.textContent = m < 1 ? "" : m + " min.";
+    if (Date.now() - start > 120000 && body.value.trim().length > 0) p2.hidden = false;
+  }
+  tick(); setInterval(tick, 15000);
+})();
+</script>
+{{template "foot" .}}{{end}}
+
+{{define "closed.html"}}{{template "head" .}}
+{{if .Skipped}}
+<p class="closing">Not tonight. Nothing else to do.</p>
+{{else if .First}}
+<p class="closing">Parked. Tomorrow starts with {{.First}}.</p>
+{{else}}
+<p class="closing">Parked.</p>
+{{end}}
+<p class="muted">klaigo is quiet until morning.</p>
+{{template "foot" .}}{{end}}

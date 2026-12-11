@@ -1,0 +1,28 @@
+{{define "morning.html"}}{{template "head" .}}
+<h1>This morning</h1>
+{{if not (or .First .Decisions)}}
+<p class="muted">Nothing carried over.</p>
+{{else}}
+<div class="card">
+{{with .First}}
+  <div class="item">
+    <span>First step: {{.Text}}{{if .Project}} <span class="tag">{{.Project}}</span>{{end}}</span>
+    <form method="post" action="/items/{{.ID}}" class="row">
+      <button name="resolution" value="done">Done</button>
+      <button name="resolution" value="dropped" class="link">Drop</button>
+    </form>
+  </div>
+{{end}}
+{{range .Decisions}}
+  <div class="item">
+    <span>Open decision: {{.Text}}</span>
+    <form method="post" action="/items/{{.ID}}" class="row">
+      <button name="resolution" value="done">Decided</button>
+      <button name="resolution" value="dropped" class="link">Drop</button>
+    </form>
+  </div>
+{{end}}
+</div>
+<p class="muted small">Items nobody acts on leave this view after seven days and stay in history.</p>
+{{end}}
+{{template "foot" .}}{{end}}

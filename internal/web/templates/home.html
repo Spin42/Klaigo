@@ -1,0 +1,16 @@
+{{define "home.html"}}{{template "head" .}}
+<h1>Tonight</h1>
+<p>Wind-down {{hm .Night.WindDown}}, bedtime {{hm .Night.Bedtime}}. <span class="muted">Lead time {{.Lead}} min.</span></p>
+{{if .Closed}}<p class="muted">Tonight's dump is closed.</p>
+{{else if .InWindDown}}<p><a href="/dump">Open the dump</a></p>
+{{end}}
+<p>Active projects in the last 14 days: {{.Active}}. Your limit: {{.Limit}}. <a href="/projects">Ledger</a></p>
+
+{{if or .First .Decisions}}
+<h2>Carried from the last dump</h2>
+<div class="card">
+{{with .First}}<div class="item"><span>First step: {{.Text}}{{if .Project}} <span class="tag">{{.Project}}</span>{{end}}</span></div>{{end}}
+{{range .Decisions}}<div class="item"><span>Decision: {{.Text}}</span></div>{{end}}
+</div>
+{{end}}
+{{template "foot" .}}{{end}}
