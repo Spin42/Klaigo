@@ -25,13 +25,19 @@ import (
 
 	"github.com/klaigo/klaigo/internal/app"
 	"github.com/klaigo/klaigo/internal/ingest"
+	"github.com/klaigo/klaigo/internal/load"
 	"github.com/klaigo/klaigo/internal/night"
 	"github.com/klaigo/klaigo/internal/notify"
 	"github.com/klaigo/klaigo/internal/store"
 	"github.com/klaigo/klaigo/internal/web"
 )
 
-const tickEvery = time.Minute
+const (
+	tickEvery     = time.Minute
+	repoScanEvery = time.Hour
+)
+
+var lastRepoScan time.Time
 
 func Run() error {
 	if err := app.EnsureHome(); err != nil {
@@ -84,6 +90,10 @@ func Tick(st *store.Store, now time.Time) {
 	drainSpool(st)
 	_ = app.SavePolicy(app.Policy{LeadMinutes: st.LeadMinutes(now), ComputedAt: now})
 	retention(st, s, now)
+	if now.Sub(lastRepoScan) >= repoScanEvery {
+		load.ScanRepos(st, now)
+		lastRepoScan = now
+	}
 
 	n := night.Of(now, s, app.EffectiveLead(s))
 	if s.WindDown && s.Desktop && n.InWindDown(now) && !st.NightClosed(n.Key) {

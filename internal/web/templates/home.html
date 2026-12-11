@@ -4,7 +4,7 @@
 {{if .Closed}}<p class="muted">Tonight's dump is closed.</p>
 {{else if .InWindDown}}<p><a href="/dump">Open the dump</a></p>
 {{end}}
-<p>Active projects in the last 14 days: {{.Active}}. Your limit: {{.Limit}}. <a href="/projects">Ledger</a></p>
+<p>You are carrying about {{f1 .Load}} projects' worth. Your limit: {{.Limit}}. <a href="/projects">Ledger</a></p>
 
 {{if or .First .Decisions}}
 <h2>Carried from the last dump</h2>

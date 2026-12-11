@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/klaigo/klaigo/internal/app"
+	"github.com/klaigo/klaigo/internal/load"
 	"github.com/klaigo/klaigo/internal/night"
 	"github.com/klaigo/klaigo/internal/report"
 	"github.com/klaigo/klaigo/internal/store"
@@ -46,11 +47,15 @@ func New(st *store.Store, token string, port int, skip SkipFunc) *Server {
 		"pct":   func(b int) int { return b * 100 / 24 },
 		"bkt":   report.Bucket,
 		"plus1": func(i int) int { return i + 1 },
+		"f1":    func(f float64) string { return strconv.FormatFloat(f, 'f', 1, 64) },
+		"f2":    func(f float64) string { return strconv.FormatFloat(f, 'f', 2, 64) },
+		"join":  strings.Join,
 	}).ParseFS(files, "templates/*.html"))
 
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("ok\n")) })
 	s.mux.HandleFunc("GET /k/{token}/{page...}", s.login)
 	s.mux.HandleFunc("GET /{$}", s.auth(s.home))
+	s.mux.HandleFunc("GET /home", func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/", http.StatusSeeOther) })
 	s.mux.HandleFunc("GET /dump", s.auth(s.dumpPage))
 	s.mux.HandleFunc("POST /dump", s.auth(s.dumpSave))
 	s.mux.HandleFunc("POST /skip", s.auth(s.skipTonight))
@@ -132,7 +137,8 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 	now := app.Now()
 	cfg, n := s.tonight(now)
 	first, decisions, _ := s.st.OpenItems(now)
-	s.render(w, "home", map[string]any{
+	_, total, _ := load.Compute(s.st, cfg.LoadHalfLife, now)
+	s.render(w, "home", map[string]any{"Load": total,
 		"Night": n, "Now": now, "Closed": s.st.NightClosed(n.Key), "InWindDown": n.InWindDown(now),
 		"Active": s.st.ActiveCount(now.AddDate(0, 0, -14)), "Limit": cfg.ActiveLimit,
 		"First": first, "Decisions": decisions, "Lead": app.EffectiveLead(cfg),
@@ -285,18 +291,22 @@ func (s *Server) itemResolve(w http.ResponseWriter, r *http.Request) {
 func (s *Server) projectsPage(w http.ResponseWriter, r *http.Request) {
 	now := app.Now()
 	cfg := app.LoadSettings()
-	ps, err := s.st.Projects(now.AddDate(0, 0, -14))
+	entries, total, err := load.Compute(s.st, cfg.LoadHalfLife, now)
 	if err != nil {
 		http.Error(w, err.Error(), 500)
 		return
 	}
-	active := 0
-	for _, p := range ps {
-		if p.State == "active" {
+	active, stale := 0, 0
+	for _, e := range entries {
+		if e.State == "active" {
 			active++
+			if e.Days > 14 {
+				stale++
+			}
 		}
 	}
-	s.render(w, "projects", map[string]any{"Projects": ps, "Active": active, "Limit": cfg.ActiveLimit, "Now": now})
+	s.render(w, "projects", map[string]any{"Projects": entries, "Total": total, "Active": active, "Stale": stale,
+		"Limit": cfg.ActiveLimit, "HalfLife": cfg.LoadHalfLife})
 }
 
 func (s *Server) projectAction(w http.ResponseWriter, r *http.Request) {
@@ -315,6 +325,8 @@ func (s *Server) projectAction(w http.ResponseWriter, r *http.Request) {
 		err = s.st.SetProjectState(id, "parked", note, now)
 	case "killed":
 		err = s.st.SetProjectState(id, "killed", note, now)
+	case "done":
+		err = s.st.SetProjectState(id, "done", note, now)
 	case "merge":
 		into, _ := strconv.ParseInt(r.FormValue("into"), 10, 64)
 		if into != 0 {
@@ -362,6 +374,7 @@ func (s *Server) settingsSave(w http.ResponseWriter, r *http.Request) {
 	cfg.MorningHour = clampInt(r.FormValue("morning_hour"), 3, 11)
 	cfg.ActiveLimit = clampInt(r.FormValue("active_limit"), 1, 50)
 	cfg.DumpRetention = clampInt(r.FormValue("dump_retention_days"), 1, 3650)
+	cfg.LoadHalfLife = clampInt(r.FormValue("load_half_life_days"), 1, 60)
 	cfg.WindDown = r.FormValue("wind_down") == "on"
 	cfg.Steering = r.FormValue("steering") == "on"
 	cfg.Desktop = r.FormValue("desktop") == "on"

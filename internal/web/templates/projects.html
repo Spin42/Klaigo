@@ -1,16 +1,19 @@
 {{define "projects.html"}}{{template "head" .}}
 <h1>Projects</h1>
-<p>Seen in the last 14 days: {{len .Projects}}. Active: {{.Active}}. Your limit: {{.Limit}}.</p>
-<p class="muted small">A project is a repository root or a working directory. Rename, merge, park with a restart condition, or kill with a reason.</p>
+<p>You are carrying about {{f1 .Total}} projects' worth. Active: {{.Active}}. Your limit: {{.Limit}}.</p>
+<p class="muted small">Each project counts up to 1, by how recently you typed in it (halving every {{.HalfLife}} idle days),
+how many days you worked on it this month, whether its repository holds unfinished work, and your decision.
+Parked counts a quarter; killed, done and "not a project" count nothing.</p>
+{{if .Stale}}<p>{{.Stale}} active projects have not been touched for more than 14 days and have no decision.</p>{{end}}
 
 {{$all := .Projects}}
 {{range .Projects}}
 <div class="card">
   <div class="row" style="justify-content:space-between">
     <strong>{{.Label}}</strong>
-    <span class="tag">{{.State}}{{if .Note}}: {{.Note}}{{end}}</span>
+    <span class="row"><span class="tag">{{.State}}{{if .Note}}: {{.Note}}{{end}}</span> <span class="tag">{{f2 .Weight}}</span></span>
   </div>
-  <p class="muted small">{{.Sessions}} sessions · last {{ago .LastAt}} · {{.Harnesses}}{{if .OpenLoops}} · {{.OpenLoops}} open items{{end}}</p>
+  <p class="muted small">Last typed {{ago .LastHuman}} · {{.ActiveDays}} days this month · {{.Harnesses}}{{if .Reasons}} · {{join .Reasons "; "}}{{end}}</p>
   <p class="muted small">{{range $i, $d := .Dirs}}{{if $i}}, {{end}}{{$d}}{{end}}</p>
   <details>
     <summary>Decide</summary>
@@ -33,6 +36,16 @@
       <button name="action" value="killed">Kill</button></div>
     </form>
     {{end}}
+    {{if ne .State "done"}}
+    <form method="post" action="/projects/{{.ID}}" class="row" style="margin-top:8px">
+      <button name="action" value="done">Finished</button>
+      <input type="hidden" name="note" value="">
+    </form>
+    <form method="post" action="/projects/{{.ID}}" class="row" style="margin-top:8px">
+      <input type="hidden" name="note" value="not a project">
+      <button name="action" value="done" class="link">Not a project (a folder I just ran an agent in)</button>
+    </form>
+    {{end}}
     <form method="post" action="/projects/{{.ID}}" style="margin-top:8px">
       <label for="label{{.ID}}">Rename</label>
       <div class="row"><input type="text" id="label{{.ID}}" name="label" value="{{.Label}}" maxlength="80" style="flex:1">
@@ -49,6 +62,6 @@
   </details>
 </div>
 {{else}}
-<p class="muted">No sessions seen in the last 14 days.</p>
+<p class="muted">No sessions seen in the last 90 days.</p>
 {{end}}
 {{template "foot" .}}{{end}}

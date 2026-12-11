@@ -15,6 +15,7 @@ import (
 	"github.com/klaigo/klaigo/internal/hook"
 	"github.com/klaigo/klaigo/internal/ingest"
 	"github.com/klaigo/klaigo/internal/install"
+	"github.com/klaigo/klaigo/internal/load"
 	"github.com/klaigo/klaigo/internal/night"
 	"github.com/klaigo/klaigo/internal/report"
 	"github.com/klaigo/klaigo/internal/store"
@@ -25,8 +26,9 @@ const usage = `klaigo: a private night loop for agent-heavy developers
 Usage:
   klaigo install [--harness all|claude,codex,hermes] [--no-service] [--codex-pretrust]
   klaigo uninstall [--harness ...] [--purge]
+  klaigo init              read all past sessions, check repositories, list what you carry
   klaigo daemon            run the local daemon (started at login by install)
-  klaigo open [page]       open the local UI: dump, morning, projects, history, settings
+  klaigo open [page]       open the local UI (home), or: dump, morning, projects, history, settings
   klaigo skip              not tonight: skip tonight's dump
   klaigo status            show tonight's times and what klaigo has seen
   klaigo ingest            read new session data from all harnesses once
@@ -47,6 +49,8 @@ func main() {
 		runHook(args)
 	case "ingest":
 		runIngest()
+	case "init":
+		runInit()
 	case "report":
 		fs := flag.NewFlagSet("report", flag.ExitOnError)
 		days := fs.Int("days", 28, "nights to show")
@@ -60,8 +64,8 @@ func main() {
 			fatal(err)
 		}
 	case "open":
-		page := "dump"
-		if len(args) > 0 {
+		page := ""
+		if len(args) > 0 && args[0] != "home" {
 			page = args[0]
 		}
 		u := app.URL(app.LoadSettings(), page)
@@ -75,6 +79,8 @@ func main() {
 		if err := install.Run(args, false); err != nil {
 			fatal(err)
 		}
+		fmt.Println()
+		runInit()
 	case "uninstall":
 		if err := install.Run(args, true); err != nil {
 			fatal(err)
@@ -119,6 +125,28 @@ func runIngest() {
 	}
 }
 
+// runInit is the first-run scan: every session the harnesses still keep,
+// the repository state of each project, and the resulting load.
+func runInit() {
+	st := mustStore()
+	defer st.Close()
+	now := app.Now()
+	s := app.LoadSettings()
+	fmt.Println("Reading past sessions from Claude Code, Codex and Hermes (metadata only)...")
+	if _, err := ingest.All(st); err != nil {
+		fmt.Fprintln(os.Stderr, "klaigo: ingest:", err)
+	}
+	n := load.ScanRepos(st, now)
+	fmt.Printf("Checked the repositories of %d projects (counts only).\n\n", n)
+	entries, total, err := load.Compute(st, s.LoadHalfLife, now)
+	if err != nil {
+		fatal(err)
+	}
+	load.Text(os.Stdout, entries, total, s)
+	_ = st.Event(now, "init", "", "", map[string]any{"projects": len(entries), "load": total})
+	fmt.Printf("\nDecide on each in the ledger: %s\n", app.URL(s, "projects"))
+}
+
 func runSkip() {
 	st := mustStore()
 	defer st.Close()
@@ -148,7 +176,9 @@ func runStatus() {
 	default:
 		fmt.Println("Tonight: not in wind-down yet.")
 	}
-	fmt.Printf("Active projects (last 14 days): %d of limit %d\n", st.ActiveCount(now.AddDate(0, 0, -14)), s.ActiveLimit)
+	_, total, _ := load.Compute(st, s.LoadHalfLife, now)
+	fmt.Printf("Carrying about %.1f projects' worth; %d active projects in the last 14 days; limit %d\n",
+		total, st.ActiveCount(now.AddDate(0, 0, -14)), s.ActiveLimit)
 	var sessions, human int
 	_ = st.DB.QueryRow(`SELECT COUNT(*) FROM sessions`).Scan(&sessions)
 	_ = st.DB.QueryRow(`SELECT COUNT(*) FROM messages WHERE kind = 'human'`).Scan(&human)

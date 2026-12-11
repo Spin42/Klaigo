@@ -57,6 +57,7 @@ type Settings struct {
 	Desktop        bool   `json:"desktop"`         // desktop notification
 	ActiveLimit    int    `json:"active_limit"`
 	DumpRetention  int    `json:"dump_retention_days"`
+	LoadHalfLife   int    `json:"load_half_life_days"` // a project's weight halves after this many idle days
 	Port           int    `json:"port"`
 }
 
@@ -70,6 +71,7 @@ func DefaultSettings() Settings {
 		Desktop:        true,
 		ActiveLimit:    3,
 		DumpRetention:  30,
+		LoadHalfLife:   7,
 		Port:           7849,
 	}
 }

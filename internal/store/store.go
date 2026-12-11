@@ -21,7 +21,7 @@ const schema = `
 CREATE TABLE IF NOT EXISTS projects (
   id INTEGER PRIMARY KEY,
   label TEXT NOT NULL,
-  state TEXT NOT NULL DEFAULT 'active',      -- active | parked | killed
+  state TEXT NOT NULL DEFAULT 'active',      -- active | parked | killed | done
   note TEXT NOT NULL DEFAULT '',             -- restart condition or kill reason
   state_at INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,
@@ -96,6 +96,28 @@ CREATE TABLE IF NOT EXISTS items (
 );
 `
 
+// columns added after the first schema; each is added when missing.
+var columns = []struct{ table, name, decl string }{
+	{"projects", "repo_dirty", "INTEGER NOT NULL DEFAULT -1"},     // changed files, -1 = unknown or no repository
+	{"projects", "repo_ahead", "INTEGER NOT NULL DEFAULT -1"},     // commits on no remote
+	{"projects", "repo_checked_at", "INTEGER NOT NULL DEFAULT 0"}, //
+}
+
+func migrate(db *sql.DB) error {
+	for _, c := range columns {
+		var n int
+		if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info(?) WHERE name = ?`, c.table, c.name).Scan(&n); err != nil {
+			return err
+		}
+		if n == 0 {
+			if _, err := db.Exec(`ALTER TABLE ` + c.table + ` ADD COLUMN ` + c.name + ` ` + c.decl); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 type Store struct{ DB *sql.DB }
 
 // Open opens or creates the store. busy bounds how long a write waits for
@@ -112,6 +134,10 @@ func Open(path string, busy time.Duration) (*Store, error) {
 	}
 	db.SetMaxOpenConns(1)
 	if _, err := db.Exec(schema); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if err := migrate(db); err != nil {
 		db.Close()
 		return nil, err
 	}

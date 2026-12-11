@@ -34,6 +34,7 @@ func Run(args []string, uninstall bool) error {
 	noService := fs.Bool("no-service", false, "do not register the daemon to start at login")
 	pretrust := fs.Bool("codex-pretrust", false, "mark klaigo's Codex hooks as trusted (otherwise review them with /hooks in Codex)")
 	purge := fs.Bool("purge", false, "uninstall only: also delete all klaigo data")
+	serviceOnly := fs.Bool("service-only", false, "only register (or remove) the login service; run this on the host when the harnesses run in a container")
 	_ = fs.Parse(args)
 
 	bin, err := os.Executable()
@@ -44,7 +45,10 @@ func Run(args []string, uninstall bool) error {
 		bin = r
 	}
 	o := opts{service: !*noService, pretrust: *pretrust, purge: *purge, bin: bin}
-	if *harness == "all" {
+	if *serviceOnly {
+		o.service = true
+		o.harnesses = nil
+	} else if *harness == "all" {
 		o.harnesses = []string{"claude", "codex", "hermes"}
 	} else {
 		o.harnesses = strings.Split(*harness, ",")
@@ -236,6 +240,15 @@ func pyString(s string) string {
 
 func service(o opts, uninstall bool) error {
 	home, _ := os.UserHomeDir()
+	if _, err := os.Stat("/run/.toolboxenv"); err == nil {
+		verb := "install"
+		if uninstall {
+			verb = "uninstall"
+		}
+		fmt.Println("daemon: this is a toolbox container, where the login service cannot be registered.")
+		fmt.Printf("        In a terminal on the host, run: %s %s --service-only\n", o.bin, verb)
+		return nil
+	}
 	switch runtime.GOOS {
 	case "linux":
 		unitDir := filepath.Join(home, ".config", "systemd", "user")
