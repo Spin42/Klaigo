@@ -3,7 +3,7 @@ package web
 import (
 	"html/template"
 
-	"github.com/klaigo/klaigo/internal/metrics"
+	"github.com/spin42/klaigo/internal/metrics"
 )
 
 // Line icons in the style of Feather (MIT), drawn on a 24-unit grid.

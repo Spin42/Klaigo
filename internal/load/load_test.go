@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/klaigo/klaigo/internal/store"
+	"github.com/spin42/klaigo/internal/store"
 )
 
 func TestWeigh(t *testing.T) {

@@ -27,8 +27,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/klaigo/klaigo/internal/app"
-	"github.com/klaigo/klaigo/internal/store"
+	"github.com/spin42/klaigo/internal/app"
+	"github.com/spin42/klaigo/internal/store"
 )
 
 // Window is how far back a project can still contribute.

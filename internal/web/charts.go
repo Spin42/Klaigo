@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/klaigo/klaigo/internal/metrics"
+	"github.com/spin42/klaigo/internal/metrics"
 )
 
 // Charts are inline SVG drawn on the server. Colors come from CSS custom

@@ -14,8 +14,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/klaigo/klaigo/internal/app"
-	"github.com/klaigo/klaigo/internal/ingest"
+	"github.com/spin42/klaigo/internal/app"
+	"github.com/spin42/klaigo/internal/ingest"
 )
 
 type opts struct {

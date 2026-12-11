@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/klaigo/klaigo/internal/app"
-	"github.com/klaigo/klaigo/internal/store"
+	"github.com/spin42/klaigo/internal/app"
+	"github.com/spin42/klaigo/internal/store"
 )
 
 // A new user has no history at all; every page must still render.

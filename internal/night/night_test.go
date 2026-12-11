@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/klaigo/klaigo/internal/app"
+	"github.com/spin42/klaigo/internal/app"
 )
 
 func at(s string) time.Time {

@@ -1,4 +1,4 @@
-module github.com/klaigo/klaigo
+module github.com/spin42/klaigo
 
 go 1.22.2
 

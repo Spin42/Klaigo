@@ -12,7 +12,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/klaigo/klaigo/internal/store"
+	"github.com/spin42/klaigo/internal/store"
 )
 
 type Stats struct {

@@ -17,11 +17,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/klaigo/klaigo/internal/app"
-	"github.com/klaigo/klaigo/internal/load"
-	"github.com/klaigo/klaigo/internal/metrics"
-	"github.com/klaigo/klaigo/internal/night"
-	"github.com/klaigo/klaigo/internal/store"
+	"github.com/spin42/klaigo/internal/app"
+	"github.com/spin42/klaigo/internal/load"
+	"github.com/spin42/klaigo/internal/metrics"
+	"github.com/spin42/klaigo/internal/night"
+	"github.com/spin42/klaigo/internal/store"
 )
 
 //go:embed templates/*.html

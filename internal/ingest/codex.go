@@ -12,7 +12,7 @@ import (
 
 	"github.com/klauspost/compress/zstd"
 
-	"github.com/klaigo/klaigo/internal/store"
+	"github.com/spin42/klaigo/internal/store"
 )
 
 // Codex reads Codex CLI rollouts: $CODEX_HOME/sessions/YYYY/MM/DD/rollout-*.jsonl,

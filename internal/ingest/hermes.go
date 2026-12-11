@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/klaigo/klaigo/internal/store"
+	"github.com/spin42/klaigo/internal/store"
 )
 
 // Hermes reads Hermes Agent's session database, $HERMES_HOME/state.db,

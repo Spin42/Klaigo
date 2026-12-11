@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/klaigo/klaigo/internal/app"
+	"github.com/spin42/klaigo/internal/app"
 )
 
 const morningViewEndHour = 14

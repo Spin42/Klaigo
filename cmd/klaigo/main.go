@@ -10,17 +10,17 @@ import (
 	"sort"
 	"time"
 
-	"github.com/klaigo/klaigo/internal/app"
-	"github.com/klaigo/klaigo/internal/daemon"
-	"github.com/klaigo/klaigo/internal/hook"
-	"github.com/klaigo/klaigo/internal/ingest"
-	"github.com/klaigo/klaigo/internal/install"
-	"github.com/klaigo/klaigo/internal/load"
-	"github.com/klaigo/klaigo/internal/metrics"
-	"github.com/klaigo/klaigo/internal/night"
-	"github.com/klaigo/klaigo/internal/report"
-	"github.com/klaigo/klaigo/internal/setup"
-	"github.com/klaigo/klaigo/internal/store"
+	"github.com/spin42/klaigo/internal/app"
+	"github.com/spin42/klaigo/internal/daemon"
+	"github.com/spin42/klaigo/internal/hook"
+	"github.com/spin42/klaigo/internal/ingest"
+	"github.com/spin42/klaigo/internal/install"
+	"github.com/spin42/klaigo/internal/load"
+	"github.com/spin42/klaigo/internal/metrics"
+	"github.com/spin42/klaigo/internal/night"
+	"github.com/spin42/klaigo/internal/report"
+	"github.com/spin42/klaigo/internal/setup"
+	"github.com/spin42/klaigo/internal/store"
 )
 
 // version is set at release build time with -ldflags "-X main.version=...".
