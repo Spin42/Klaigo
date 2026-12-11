@@ -7,7 +7,7 @@ import (
 
 func TestClaudeKind(t *testing.T) {
 	cases := map[string]string{
-		`{"type":"user","origin":{"kind":"human"},"message":{"content":"fix the build"}}`:                         "human",
+		`{"type":"user","origin":{"kind":"human"},"message":{"content":"fix the build"}}`:                        "human",
 		`{"type":"user","origin":{"kind":"task-notification"},"message":{"content":"<task-notification>"}}`:      "",
 		`{"type":"user","message":{"content":[{"type":"tool_result","content":"ok"}]}}`:                          "",
 		`{"type":"user","isMeta":true,"message":{"content":"<system-reminder>x"}}`:                               "",

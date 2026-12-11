@@ -41,24 +41,24 @@ const (
 )
 
 type Entry struct {
-	ID          int64
-	Label       string
-	State       string
-	Note        string
-	Dirs        []string
-	Harnesses   string
-	LastHuman   time.Time // last prompt the person typed; last session activity if none
-	Days        float64   // since LastHuman
-	ActiveDays  int       // distinct days with typed prompts, last 30 days
-	Dirty       int       // -1 unknown
-	Ahead       int       // -1 unknown
-	Worktrees   int       // linked worktrees besides the main checkout
-	Recency     float64
-	Engagement  float64
-	Openness    float64
-	Decision    float64
-	Weight      float64
-	Reasons     []string
+	ID         int64
+	Label      string
+	State      string
+	Note       string
+	Dirs       []string
+	Harnesses  string
+	LastHuman  time.Time // last prompt the person typed; last session activity if none
+	Days       float64   // since LastHuman
+	ActiveDays int       // distinct days with typed prompts, last 30 days
+	Dirty      int       // -1 unknown
+	Ahead      int       // -1 unknown
+	Worktrees  int       // linked worktrees besides the main checkout
+	Recency    float64
+	Engagement float64
+	Openness   float64
+	Decision   float64
+	Weight     float64
+	Reasons    []string
 }
 
 // Prompt is one prompt the person typed, attributed to a project.
@@ -327,7 +327,6 @@ func git(dir string, args ...string) (string, error) {
 	b, err := cmd.Output()
 	return string(b), err
 }
-
 
 // Text writes the load as a plain list.
 func Text(w io.Writer, entries []Entry, total float64, s app.Settings) {

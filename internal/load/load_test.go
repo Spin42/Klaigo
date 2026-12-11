@@ -11,9 +11,9 @@ import (
 func TestWeigh(t *testing.T) {
 	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.Local)
 	cases := []struct {
-		name  string
-		e     Entry
-		want  float64
+		name string
+		e    Entry
+		want float64
 	}{
 		{"today, every day, dirty", Entry{LastHuman: now, ActiveDays: 12, Dirty: 3, Ahead: 0, State: "active"}, 1},
 		{"one half-life, one day, unknown repo", Entry{LastHuman: now.AddDate(0, 0, -7), ActiveDays: 1, Dirty: -1, Ahead: -1, State: "active"}, 0.5 * 0.55},

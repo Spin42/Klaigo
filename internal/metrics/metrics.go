@@ -50,14 +50,14 @@ type Indicator struct {
 }
 
 type NightPoint struct {
-	Night    night.Night
-	Last     time.Time // last typed prompt between 18:00 and the night's end
-	Prompts  int
-	Late     int // typed after bedtime
-	Overrun  bool
-	Buffer   int // minutes from the last prompt to bedtime; negative past bedtime
-	Dumped   bool
-	Skipped  bool
+	Night   night.Night
+	Last    time.Time // last typed prompt between 18:00 and the night's end
+	Prompts int
+	Late    int // typed after bedtime
+	Overrun bool
+	Buffer  int // minutes from the last prompt to bedtime; negative past bedtime
+	Dumped  bool
+	Skipped bool
 }
 
 type DayPoint struct {
@@ -274,10 +274,10 @@ func days(sn *load.Snapshot, s app.Settings, now time.Time, n int) []DayPoint {
 		out[i].Day = start.AddDate(0, 0, i)
 	}
 	type acc struct {
-		lastProj  int64
-		projects  map[int64]bool
-		clusterA  time.Time
-		clusterB  time.Time
+		lastProj int64
+		projects map[int64]bool
+		clusterA time.Time
+		clusterB time.Time
 	}
 	accs := make([]acc, n)
 	for i := range accs {

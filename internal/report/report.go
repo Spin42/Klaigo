@@ -15,14 +15,14 @@ import (
 )
 
 type NightStat struct {
-	Night       night.Night
-	Last        time.Time // last message of the night, zero if none
-	LastHuman   time.Time
-	Human       int // human prompts during the night (18:00 to night end)
-	Late        int // human prompts after bedtime
-	Dumped      bool
-	Skipped     bool
-	Harnesses   string
+	Night     night.Night
+	Last      time.Time // last message of the night, zero if none
+	LastHuman time.Time
+	Human     int // human prompts during the night (18:00 to night end)
+	Late      int // human prompts after bedtime
+	Dumped    bool
+	Skipped   bool
+	Harnesses string
 }
 
 // Nights returns stats for the `days` nights ending with the night of now,
