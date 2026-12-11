@@ -9,7 +9,7 @@ VERSION  ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev
 LDFLAGS  := -s -w -X main.version=$(VERSION)
 PLATFORMS := linux/amd64 linux/arm64 darwin/amd64 darwin/arm64
 
-.PHONY: build install test clean css dist notices
+.PHONY: build install test clean css dist notices demo
 
 build:
 	go build -trimpath -ldflags '$(LDFLAGS)' -o klaigo ./cmd/klaigo
@@ -24,6 +24,10 @@ test:
 # Regenerate the committed stylesheet after changing templates or classes.
 css:
 	$(TAILWIND) -c tailwind.config.js -i internal/web/assets/input.css -o internal/web/static/app.css --minify
+
+# The dashboard on a fictional developer's history, for demos and screenshots.
+demo:
+	TZ=Europe/Brussels go run ./tools/demo -home "$$(mktemp -d)/demo"
 
 # Regenerate after changing dependencies.
 notices:
