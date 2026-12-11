@@ -222,7 +222,7 @@ func nights(st *store.Store, sn *load.Snapshot, s app.Settings, lead int, now ti
 			continue
 		}
 		np := &out[i]
-		if p.At.Before(np.Night.Evening.Add(18*time.Hour)) || !p.At.Before(np.Night.End) {
+		if p.At.Before(np.Night.Evening.Add(18*time.Hour)) || !p.At.Before(eveningEnd(np.Night)) {
 			continue
 		}
 		np.Prompts++
@@ -254,6 +254,17 @@ func nights(st *store.Store, sn *load.Snapshot, s app.Settings, lead int, now ti
 		}
 	}
 	return out
+}
+
+// eveningEnd is where an evening stops counting: 04:00, or the declared
+// morning if that is earlier. Later prompts start the next day rather than
+// extend the evening.
+func eveningEnd(n night.Night) time.Time {
+	cap4 := n.Evening.Add(28 * time.Hour)
+	if n.End.Before(cap4) {
+		return n.End
+	}
+	return cap4
 }
 
 func days(sn *load.Snapshot, s app.Settings, now time.Time, n int) []DayPoint {
@@ -380,7 +391,7 @@ func tonight(st *store.Store, ns []NightPoint, h Heatmap, s app.Settings, lead i
 	switch {
 	case t.Seen < 2:
 		t.Risk = Unknown
-		t.Forecast = fmt.Sprintf("Not enough %s evenings yet to see a pattern.", t.Weekday)
+		t.Forecast = fmt.Sprintf("Not enough %s evenings with prompts yet to see a pattern.", t.Weekday)
 	default:
 		rate := float64(t.Overruns) / float64(t.Seen)
 		t.Risk = OK
@@ -389,7 +400,7 @@ func tonight(st *store.Store, ns []NightPoint, h Heatmap, s app.Settings, lead i
 		} else if rate >= 0.25 {
 			t.Risk = Stretched
 		}
-		t.Forecast = fmt.Sprintf("On %s evenings you worked past bedtime %d of the last %d times.", plural(t.Weekday), t.Overruns, t.Seen)
+		t.Forecast = fmt.Sprintf("On %s evenings you worked past bedtime %d of the last %d times.", t.Weekday, t.Overruns, t.Seen)
 	}
 	// The latest half hour with typed prompts on this weekday.
 	r := weekdayIndex(n.Evening.Weekday())
@@ -401,8 +412,6 @@ func tonight(st *store.Store, ns []NightPoint, h Heatmap, s app.Settings, lead i
 	}
 	return t
 }
-
-func plural(w string) string { return w + "s" }
 
 // laterClock compares evening clock times where 00:00-11:59 is after 12:00-23:59.
 func laterClock(a, b string) bool {

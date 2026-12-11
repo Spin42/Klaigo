@@ -36,7 +36,7 @@ Then run `klaigo open` and set your bedtimes in **Settings**.
 
 | Command | What it does |
 | --- | --- |
-| `klaigo open [page]` | local UI: home, `dump`, `morning`, `projects`, `history`, `settings` |
+| `klaigo open [page]` | local UI: dashboard (default), `projects`, `dump`, `morning`, `method`, `settings` |
 | `klaigo init` | read every session the harnesses still keep, check repositories, list what you carry |
 | `klaigo report` | projects of the last 14 days and a text histogram of late nights |
 | `klaigo status` | tonight's wind-down and bedtime, and whether the daemon runs |
@@ -67,12 +67,25 @@ counts up to 1 toward what you carry:
 weight = recency × engagement × openness × decision
 recency     0.5 ^ (days since you last typed a prompt there / half-life, default 7)
 engagement  0.5 + 0.05 per day worked in the last 30 days, at most 1
-openness    1 with uncommitted files or commits on no remote (or no repository), 0.6 when clean and pushed
+openness    1 with uncommitted files, commits on no remote or extra worktrees (or no repository), 0.6 when clean and pushed
 decision    active 1, parked 0.25, killed / done / not a project 0
 ```
 
-The ledger shows the sum next to your declared limit, and lets you park (with
-a restart condition), kill (with a reason), mark finished, rename and merge.
+The **Projects** board sorts projects into columns by unfinished work in
+their repository (uncommitted files + commits on no remote + 3 per extra
+worktree), and sorts each column by load, last typed, unfinished work, days
+worked or name. Each card lets you park (with a restart condition), kill
+(with a reason), mark finished, rename and merge.
+
+**Dashboard.** An overall status (Sustainable pace, Stretched, Overloaded)
+from eight indicators built from prompt times and repository state:
+estimated cognitive load, nights past bedtime, wind-down buffer, stop-time
+regularity, context switching, hands-on hours, recovery days and open loops.
+Each states its thresholds, a suggested action and the study it borrows its
+rationale from; the **How it works** page lists them all. Charts cover load
+over 4 weeks, when evenings end against bedtime, a weekday × half-hour
+heatmap of late prompts, weekly hours and daily switches, each with a table
+view. These are proxies from timestamps, not measures of sleep or health.
 
 ## Data
 
@@ -81,8 +94,8 @@ Everything lives in `~/.local/share/klaigo` (`KLAIGO_HOME`).
 - **Session data is metadata only:** project directory, session id,
   timestamps of typed prompts and agent messages, turn durations. Transcript
   content is read in memory to classify a message and then discarded.
-- **Repository state is counts only:** uncommitted files and commits on no
-  remote.
+- **Repository state is counts only:** uncommitted files, commits on no
+  remote and extra worktrees.
 - **Dumps are your own text,** deleted after a set number of days (default 30).
   Settings has a button that deletes them all at once.
 - **No account, no telemetry, no network** except the UI on 127.0.0.1, which a
@@ -109,5 +122,11 @@ KLAIGO_HOME=/tmp/k KLAIGO_NOW=2026-12-12T00:10:00+01:00 \
 
 These should-haves from the brief are not built yet: the optional model sort
 of the dump, the rate-limited stale-project question, and the new-project
-gate. The weekly late-hours view exists (**Late hours** page and
-`klaigo report`).
+gate. The weekly late-hours view is part of the dashboard and of
+`klaigo report`.
+
+## Changing the UI
+
+The stylesheet is Tailwind, compiled into `internal/web/static/app.css` and
+embedded in the binary, so the pages make no network requests. After
+changing templates or classes, run `make css` (needs `npx`).
