@@ -224,7 +224,7 @@ stale-project question and the new-project gate.
 
 ## License
 
-Copyright 2026 Spin42. Licensed under the [Apache License, Version 2.0](LICENSE).
+Copyright 2026 Spin42 SRL. Licensed under the [Apache License, Version 2.0](LICENSE).
 Contributions are accepted under the same license. The release binaries
 include third-party software listed in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
