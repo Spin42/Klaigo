@@ -26,8 +26,10 @@ func (b *svgBuf) f(format string, a ...any) { fmt.Fprintf(&b.Builder, format, a.
 
 func tip(s string) string { return html.EscapeString(s) }
 
-func open(b *svgBuf, h float64, label string) {
-	b.f(`<svg viewBox="0 0 %.0f %.0f" class="w-full h-auto overflow-visible" role="img" aria-label="%s">`, cw, h, tip(label))
+func open(b *svgBuf, h float64, label string) { openW(b, cw, h, label) }
+
+func openW(b *svgBuf, w, h float64, label string) {
+	b.f(`<svg viewBox="0 0 %.0f %.0f" class="w-full h-auto overflow-visible" role="img" aria-label="%s">`, w, h, tip(label))
 }
 
 // Sparkline is a small 2px line with the last point marked.
@@ -46,7 +48,7 @@ func Sparkline(vals []float64, ref float64) template.HTML {
 	x := func(i int) float64 { return pad + float64(i)*(w-2*pad)/float64(len(vals)-1) }
 	y := func(v float64) float64 { return h - pad - (v-lo)/(hi-lo)*(h-2*pad) }
 	var b svgBuf
-	b.f(`<svg viewBox="0 0 %.0f %.0f" class="w-28 h-8" aria-hidden="true">`, w, h)
+	b.f(`<svg viewBox="0 0 %.0f %.0f" class="h-8 w-full" aria-hidden="true">`, w, h)
 	if ref > 0 {
 		b.f(`<line x1="%.1f" x2="%.1f" y1="%.1f" y2="%.1f" stroke="var(--axis)" stroke-dasharray="3 3" stroke-width="1"/>`, pad, w-pad, y(ref), y(ref))
 	}
@@ -212,6 +214,12 @@ func seq(v, maxV int) string {
 
 // Bars draws one series of vertical bars with an optional reference line.
 func Bars(labels []string, tips []string, vals []float64, ref float64, refLabel, aria string) template.HTML {
+	return bars(cw, labels, tips, vals, ref, refLabel, aria)
+}
+
+// bars draws on a canvas w units wide; a wider canvas keeps the text at the
+// same size when the chart spans a wider card.
+func bars(w float64, labels []string, tips []string, vals []float64, ref float64, refLabel, aria string) template.HTML {
 	if len(vals) == 0 {
 		return ""
 	}
@@ -221,14 +229,14 @@ func Bars(labels []string, tips []string, vals []float64, ref float64, refLabel,
 	if top == 0 {
 		top = 1
 	}
-	pw, ph := cw-l-r, h-t-bt
+	pw, ph := w-l-r, h-t-bt
 	col := pw / float64(len(vals))
 	bw := math.Min(col*0.62, 36)
 	y := func(v float64) float64 { return t + ph - v/top*ph }
 	var b svgBuf
-	open(&b, h, aria)
+	openW(&b, w, h, aria)
 	for _, v := range ticks(top, 4) {
-		b.f(`<line x1="%.0f" x2="%.0f" y1="%.1f" y2="%.1f" stroke="var(--grid)" stroke-width="1"/>`, l, cw-r, y(v), y(v))
+		b.f(`<line x1="%.0f" x2="%.0f" y1="%.1f" y2="%.1f" stroke="var(--grid)" stroke-width="1"/>`, l, w-r, y(v), y(v))
 		b.f(`<text x="%.0f" y="%.1f" class="tick" text-anchor="end" dominant-baseline="middle">%s</text>`, l-8, y(v), trimFloat(v))
 	}
 	for i, v := range vals {
@@ -245,10 +253,10 @@ func Bars(labels []string, tips []string, vals []float64, ref float64, refLabel,
 			b.f(`<text x="%.1f" y="%.0f" class="tick" text-anchor="middle">%s</text>`, cx, h-6, labels[i])
 		}
 	}
-	b.f(`<line x1="%.0f" x2="%.0f" y1="%.1f" y2="%.1f" stroke="var(--axis)" stroke-width="1"/>`, l, cw-r, y(0), y(0))
+	b.f(`<line x1="%.0f" x2="%.0f" y1="%.1f" y2="%.1f" stroke="var(--axis)" stroke-width="1"/>`, l, w-r, y(0), y(0))
 	if ref > 0 {
-		b.f(`<line x1="%.0f" x2="%.0f" y1="%.1f" y2="%.1f" stroke="var(--ink-2)" stroke-dasharray="5 4" stroke-width="1.5"/>`, l, cw-r, y(ref), y(ref))
-		b.f(`<text x="%.0f" y="%.1f" class="tick" text-anchor="end">%s</text>`, cw-r, y(ref)-6, tip(refLabel))
+		b.f(`<line x1="%.0f" x2="%.0f" y1="%.1f" y2="%.1f" stroke="var(--ink-2)" stroke-dasharray="5 4" stroke-width="1.5"/>`, l, w-r, y(ref), y(ref))
+		b.f(`<text x="%.0f" y="%.1f" class="tick" text-anchor="end">%s</text>`, w-r, y(ref)-6, tip(refLabel))
 	}
 	b.f(`</svg>`)
 	return template.HTML(b.String())
@@ -268,16 +276,14 @@ func WeekBars(ws []metrics.WeekPoint) template.HTML {
 func DayBars(ds []metrics.DayPoint) template.HTML {
 	var labels, tips []string
 	var vals []float64
-	for i, d := range ds {
-		lab := ""
-		if i%2 == 1 || len(ds) <= 7 {
-			lab = d.Day.Format("Mon 2")
-		}
+	for _, d := range ds {
+		lab := d.Day.Format("Mon 2")
 		labels = append(labels, lab)
 		tips = append(tips, fmt.Sprintf("%s · %d switches between %d projects · %d prompts · %.1f h", d.Day.Format("Mon 2 Jan"), d.Switches, d.Projects, d.Prompts, d.Hours))
 		vals = append(vals, float64(d.Switches))
 	}
-	return Bars(labels, tips, vals, 0, "", "Project switches per day, last 14 days")
+	// Drawn for a full-width card.
+	return bars(2*cw, labels, tips, vals, 0, "", "Project switches per day, last 14 days")
 }
 
 func minmax(v []float64) (float64, float64) {

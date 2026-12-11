@@ -272,11 +272,11 @@ func statusLine(d *metrics.Dashboard) string {
 	}
 	switch n {
 	case 0:
-		return "All eight indicators are in their OK range."
+		return "All 8 indicators are in their OK range."
 	case 1:
-		return "One of eight indicators is outside its OK range."
+		return "1 of 8 indicators is outside its OK range."
 	}
-	return strconv.Itoa(n) + " of eight indicators are outside their OK range. The main ones:"
+	return strconv.Itoa(n) + " of 8 indicators are outside their OK range. The main ones:"
 }
 
 func thousands(n int) string {
@@ -478,7 +478,16 @@ func (s *Server) projectsPage(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	s.render(w, "projects", map[string]any{"Title": "Projects", "Columns": cols, "All": entries, "Total": total,
+	var decided []load.Entry
+	board := cols[:0]
+	for _, c := range cols {
+		if c.Key == "decided" {
+			decided = c.Cards
+			continue
+		}
+		board = append(board, c)
+	}
+	s.render(w, "projects", map[string]any{"Title": "Projects", "Wide": true, "Columns": board, "Decided": decided, "All": entries, "Total": total,
 		"Active": active, "Stale": stale, "Limit": cfg.ActiveLimit})
 }
 

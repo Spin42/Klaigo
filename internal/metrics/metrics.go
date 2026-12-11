@@ -695,7 +695,7 @@ func indicators(st *store.Store, d *Dashboard, s app.Settings, now time.Time) []
 		ind := Indicator{Key: "loops", Title: "Open loops", Value: strconv.Itoa(n), Unit: "undecided",
 			Refs:   []string{"masicampo2011"},
 			Basis:  "Unfinished goals intrude on thought until there is a plan for them; making the plan is enough to release them.",
-			Detail: fmt.Sprintf("%d projects idle for over 14 days with no park or kill decision, and %d open items from dumps.", stale, items)}
+			Detail: fmt.Sprintf("%s idle for over 14 days with no park or kill decision, and %s from dumps.", count(stale, "project"), count(items, "open item"))}
 		switch {
 		case n <= 2:
 			ind.Level = OK
@@ -805,4 +805,11 @@ func minutes(m float64) string {
 		return strconv.Itoa(h) + " h"
 	}
 	return fmt.Sprintf("%d h %02d", h, r)
+}
+
+func count(n int, noun string) string {
+	if n == 1 {
+		return "1 " + noun
+	}
+	return fmt.Sprintf("%d %ss", n, noun)
 }

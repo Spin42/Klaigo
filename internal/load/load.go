@@ -165,7 +165,8 @@ func (sn *Snapshot) At(t time.Time, halfLifeDays int) ([]Entry, float64) {
 			e.State, e.Note = "active", ""
 		}
 		weigh(&e, halfLifeDays, t)
-		if e.Weight >= minShown || t.Sub(last) <= 14*24*time.Hour {
+		// Decided projects stay listed so the decision can be reversed.
+		if e.Weight >= minShown || t.Sub(last) <= 14*24*time.Hour || e.State != "active" {
 			out = append(out, e)
 		}
 	}
@@ -350,7 +351,11 @@ func Text(w io.Writer, entries []Entry, total float64, s app.Settings) {
 		}
 	}
 	if old > 0 {
-		fmt.Fprintf(w, "\n%d active projects have not been touched for more than 14 days and have no park or kill decision.\n", old)
+		if old == 1 {
+			fmt.Fprintln(w, "\n1 active project has not been touched for more than 14 days and has no park or kill decision.")
+		} else {
+			fmt.Fprintf(w, "\n%d active projects have not been touched for more than 14 days and have no park or kill decision.\n", old)
+		}
 	}
 }
 
