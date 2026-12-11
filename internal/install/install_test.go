@@ -69,9 +69,29 @@ func TestHooksRemovesEmptyHooksKey(t *testing.T) {
 	if _, err := editHooksFile(p, "codex", nil, true); err != nil {
 		t.Fatal(err)
 	}
-	b, _ := os.ReadFile(p)
-	if strings.TrimSpace(string(b)) != "{}" {
-		t.Fatalf("got %s", b)
+	if _, err := os.Stat(p); !os.IsNotExist(err) {
+		t.Fatalf("a hooks file klaigo created should be removed once empty, stat: %v", err)
+	}
+
+	// A file that existed keeps its content and loses the backup.
+	orig := "{\n  \"model\": \"x\"\n}\n"
+	if err := os.WriteFile(p, []byte(orig), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := editHooksFile(p, "codex", specs, false); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(p + ".klaigo-backup"); string(b) != orig {
+		t.Fatalf("backup %q", b)
+	}
+	if _, err := editHooksFile(p, "codex", nil, true); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(p); strings.TrimSpace(string(b)) != strings.TrimSpace(orig) {
+		t.Fatalf("after uninstall: %s", b)
+	}
+	if _, err := os.Stat(p + ".klaigo-backup"); !os.IsNotExist(err) {
+		t.Fatal("backup left after uninstall")
 	}
 }
 

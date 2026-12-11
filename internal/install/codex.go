@@ -145,13 +145,16 @@ func editCodexTrust(configPath, hooksPath string, entries map[string]string, rem
 			text += fmt.Sprintf("\n# klaigo hook, trusted by klaigo install --codex-pretrust\n[hooks.state.%q]\ntrusted_hash = %q\n", k, entries[k])
 		}
 	}
-	if len(b) > 0 {
-		backup := configPath + ".klaigo-backup"
-		if _, err := os.Stat(backup); os.IsNotExist(err) {
-			if err := os.WriteFile(backup, b, 0o600); err != nil {
-				return err
-			}
+	backup := configPath + ".klaigo-backup"
+	if remove {
+		if err := writeAtomic(configPath, []byte(dropOrphanComments(text))); err != nil {
+			return err
 		}
+		_ = os.Remove(backup)
+		return nil
+	}
+	if err := keepBackup(backup, b); err != nil {
+		return err
 	}
 	return writeAtomic(configPath, []byte(dropOrphanComments(text)))
 }

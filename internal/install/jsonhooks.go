@@ -155,15 +155,34 @@ func editHooksFile(path, harness string, specs []hookSpec, remove bool) (changed
 	if bytes.Equal(bytes.TrimSpace(out), bytes.TrimSpace(orig)) {
 		return false, nil
 	}
-	if len(orig) > 0 {
-		backup := path + ".klaigo-backup"
-		if _, err := os.Stat(backup); os.IsNotExist(err) {
-			if err := os.WriteFile(backup, orig, 0o600); err != nil {
-				return false, err
-			}
+	backup := path + ".klaigo-backup"
+	if remove {
+		// A file klaigo created has no backup; once empty again it goes.
+		_, berr := os.Stat(backup)
+		if os.IsNotExist(berr) && bytes.Equal(bytes.TrimSpace(out), []byte("{}")) {
+			return true, os.Remove(path)
 		}
+		if err := writeAtomic(path, out); err != nil {
+			return false, err
+		}
+		_ = os.Remove(backup)
+		return true, nil
+	}
+	if err := keepBackup(backup, orig); err != nil {
+		return false, err
 	}
 	return true, writeAtomic(path, out)
+}
+
+// keepBackup saves a file's content from before klaigo first changed it.
+func keepBackup(backup string, orig []byte) error {
+	if len(orig) == 0 {
+		return nil
+	}
+	if _, err := os.Stat(backup); !os.IsNotExist(err) {
+		return nil
+	}
+	return os.WriteFile(backup, orig, 0o600)
 }
 
 func marshalNoEscape(v any) (json.RawMessage, error) {
