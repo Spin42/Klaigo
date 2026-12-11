@@ -3,6 +3,7 @@
 package install
 
 import (
+	"encoding/xml"
 	"errors"
 	"flag"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 
 	"github.com/klaigo/klaigo/internal/app"
@@ -75,7 +77,7 @@ func Run(args []string, uninstall bool) error {
 		}
 	}
 	if o.service {
-		if err := service(o, uninstall); err != nil {
+		if _, err := Service(o.bin, uninstall); err != nil {
 			errs = append(errs, fmt.Errorf("service: %w", err))
 		}
 	}
@@ -86,15 +88,48 @@ func Run(args []string, uninstall bool) error {
 			fmt.Println("data: removed", app.Home())
 		}
 	}
-	if !uninstall {
-		s := app.LoadSettings()
-		if _, err := os.Stat(app.SettingsPath()); os.IsNotExist(err) {
-			_ = app.SaveSettings(s)
-		}
-		fmt.Printf("\nBedtimes: %s (Sun-Thu nights), %s (Fri-Sat nights). Change them in settings: klaigo open settings\n",
-			s.BedtimeWeekday, s.BedtimeWeekend)
-	}
 	return errors.Join(errs...)
+}
+
+// Harness is an agent klaigo can read and hook into.
+type Harness struct {
+	Name, Label, Dir string
+	Found            bool
+}
+
+// Detect lists the supported agents and whether each has a data directory here.
+func Detect() []Harness {
+	hs := []Harness{
+		{Name: "claude", Label: "Claude Code", Dir: ingest.ClaudeDir()},
+		{Name: "codex", Label: "Codex", Dir: ingest.CodexDir()},
+		{Name: "hermes", Label: "Hermes", Dir: ingest.HermesDir()},
+	}
+	for i := range hs {
+		if fi, err := os.Stat(hs[i].Dir); err == nil && fi.IsDir() {
+			hs[i].Found = true
+		}
+	}
+	return hs
+}
+
+// HookTarget is the file install edits for a harness.
+func HookTarget(name string) string {
+	switch name {
+	case "claude":
+		return filepath.Join(ingest.ClaudeDir(), "settings.json")
+	case "codex":
+		h, _ := codexPaths(ingest.CodexDir())
+		return h
+	case "hermes":
+		return filepath.Join(ingest.HermesDir(), "plugins", "klaigo")
+	}
+	return ""
+}
+
+// CodexConfig is the file that records which Codex hooks are trusted.
+func CodexConfig() string {
+	_, c := codexPaths(ingest.CodexDir())
+	return c
 }
 
 func shellQuote(s string) string {
@@ -238,7 +273,11 @@ func pyString(s string) string {
 
 // ---- login service
 
-func service(o opts, uninstall bool) error {
+// Service registers the daemon to start at login, or removes it. managed is
+// false when this system has no login service klaigo can use; the caller
+// then starts the daemon itself.
+func Service(bin string, uninstall bool) (managed bool, err error) {
+	o := opts{bin: bin}
 	home, _ := os.UserHomeDir()
 	if _, err := os.Stat("/run/.toolboxenv"); err == nil {
 		verb := "install"
@@ -247,10 +286,16 @@ func service(o opts, uninstall bool) error {
 		}
 		fmt.Println("daemon: this is a toolbox container, where the login service cannot be registered.")
 		fmt.Printf("        In a terminal on the host, run: %s %s --service-only\n", o.bin, verb)
-		return nil
+		return false, nil
 	}
 	switch runtime.GOOS {
 	case "linux":
+		if _, err := os.Stat("/run/systemd/system"); err != nil {
+			if !uninstall {
+				fmt.Println("daemon: no systemd on this system; klaigo starts the daemon when you run klaigo open")
+			}
+			return false, nil
+		}
 		unitDir := filepath.Join(home, ".config", "systemd", "user")
 		unit := filepath.Join(unitDir, "klaigo.service")
 		if uninstall {
@@ -258,25 +303,28 @@ func service(o opts, uninstall bool) error {
 			_ = os.Remove(unit)
 			_ = exec.Command("systemctl", "--user", "daemon-reload").Run()
 			fmt.Println("daemon: removed", unit)
-			return nil
+			return false, nil
 		}
 		if err := os.MkdirAll(unitDir, 0o755); err != nil {
-			return err
+			return false, err
 		}
 		env := ""
-		if h := os.Getenv("KLAIGO_HOME"); h != "" {
-			env = "Environment=KLAIGO_HOME=" + h + "\n"
+		for _, k := range passEnv {
+			if v := os.Getenv(k); v != "" {
+				env += "Environment=" + strconv.Quote(k+"="+v) + "\n"
+			}
 		}
 		body := fmt.Sprintf(systemdUnit, env, o.bin)
 		if err := os.WriteFile(unit, []byte(body), 0o644); err != nil {
-			return err
+			return false, err
 		}
 		_ = exec.Command("systemctl", "--user", "daemon-reload").Run()
 		if out, err := exec.Command("systemctl", "--user", "enable", "--now", "klaigo.service").CombinedOutput(); err != nil {
-			return fmt.Errorf("systemctl --user enable --now klaigo: %v: %s", err, strings.TrimSpace(string(out)))
+			return false, fmt.Errorf("systemctl --user enable --now klaigo: %v: %s", err, strings.TrimSpace(string(out)))
 		}
 		_ = exec.Command("systemctl", "--user", "restart", "klaigo.service").Run()
 		fmt.Println("daemon: started, and starts at login (systemd user unit", unit+")")
+		return true, nil
 	case "darwin":
 		agentDir := filepath.Join(home, "Library", "LaunchAgents")
 		plist := filepath.Join(agentDir, "dev.klaigo.daemon.plist")
@@ -284,23 +332,41 @@ func service(o opts, uninstall bool) error {
 			_ = exec.Command("launchctl", "unload", plist).Run()
 			_ = os.Remove(plist)
 			fmt.Println("daemon: removed", plist)
-			return nil
+			return false, nil
 		}
 		if err := os.MkdirAll(agentDir, 0o755); err != nil {
-			return err
+			return false, err
 		}
-		if err := os.WriteFile(plist, []byte(fmt.Sprintf(launchdPlist, o.bin)), 0o644); err != nil {
-			return err
+		env := ""
+		for _, k := range passEnv {
+			if v := os.Getenv(k); v != "" {
+				env += "<key>" + k + "</key><string>" + xmlEscape(v) + "</string>"
+			}
+		}
+		if env != "" {
+			env = "<key>EnvironmentVariables</key><dict>" + env + "</dict>"
+		}
+		if err := os.WriteFile(plist, []byte(fmt.Sprintf(launchdPlist, xmlEscape(o.bin), env)), 0o644); err != nil {
+			return false, err
 		}
 		_ = exec.Command("launchctl", "unload", plist).Run()
 		if out, err := exec.Command("launchctl", "load", plist).CombinedOutput(); err != nil {
-			return fmt.Errorf("launchctl load: %v: %s", err, strings.TrimSpace(string(out)))
+			return false, fmt.Errorf("launchctl load: %v: %s", err, strings.TrimSpace(string(out)))
 		}
 		fmt.Println("daemon: started, and starts at login (launchd agent", plist+")")
-	default:
-		fmt.Println("daemon: start `klaigo daemon` at login yourself on this system")
+		return true, nil
 	}
-	return nil
+	return false, nil
+}
+
+// passEnv are the variables that locate klaigo's and the agents' data; the
+// login service needs the same values as the shell that ran setup.
+var passEnv = []string{"KLAIGO_HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "HERMES_HOME"}
+
+func xmlEscape(v string) string {
+	var b strings.Builder
+	_ = xml.EscapeText(&b, []byte(v))
+	return b.String()
 }
 
 func report(h, path string, changed, uninstall bool) {
@@ -334,6 +400,7 @@ const launchdPlist = `<?xml version="1.0" encoding="UTF-8"?>
 <dict>
   <key>Label</key><string>dev.klaigo.daemon</string>
   <key>ProgramArguments</key><array><string>%s</string><string>daemon</string></array>
+  %s
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
 </dict>

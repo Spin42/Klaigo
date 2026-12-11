@@ -5,8 +5,52 @@
     <p class="eyebrow">{{.Today}}</p>
     <h1 class="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">Dashboard</h1>
   </div>
-  <p class="text-sm muted">{{$d.Prompts}} prompts you typed in the last 120 days, from {{.Sources}}</p>
+  <p class="text-sm muted">{{thousands $d.Prompts}} prompts you typed in the last 120 days, from {{.Sources}}</p>
 </div>
+
+{{with .Welcome}}
+<section id="welcome" class="card card-pad mt-6 border-accent/30 bg-gradient-to-br from-white to-blue-50/60 dark:border-accent-dark/30 dark:from-white/[0.03] dark:to-blue-400/[0.06]">
+  <div class="flex items-start justify-between gap-4">
+    <div>
+      <p class="eyebrow">Welcome</p>
+      <h2 class="mt-1 text-xl font-semibold tracking-tight">
+        {{if .Sources}}klaigo read {{.Days}} days of your agent history{{else}}No agent history yet{{end}}
+      </h2>
+      <p class="mt-1 text-sm muted">
+        {{if .Sources}}{{range $i, $s := .Sources}}{{if $i}}, {{end}}{{thousands $s.Prompts}} prompts in {{$s.Label}}{{end}}, since {{day .Since}}. Only times, folders and counts were read; your prompts and code were not.
+        {{else}}Use Claude Code, Codex or Hermes as usual; this page fills in as you work.{{end}}
+      </p>
+      {{if and .Sources (lt .Days 28)}}<p class="mt-1 text-sm muted">Most trends need about four weeks of history; they sharpen as you keep working.</p>{{end}}
+    </div>
+    <button type="button" class="btn-ghost -mr-2 -mt-2 px-2" aria-label="Dismiss" data-dismiss="welcome">✕</button>
+  </div>
+  <ol class="mt-5 grid gap-3 sm:grid-cols-3">
+    <li class="rounded-xl bg-white p-4 shadow-sm ring-1 ring-stone-200/70 dark:bg-white/5 dark:ring-white/10">
+      <p class="text-xs font-semibold text-accent dark:text-accent-dark">1 · Set your bedtime</p>
+      <p class="mt-1 text-sm">Every evening indicator is measured against it.</p>
+      <a href="/settings" class="mt-2 inline-flex items-center gap-1 text-sm font-medium text-accent hover:underline dark:text-accent-dark">Settings {{icon "arrow" "h-4 w-4"}}</a>
+    </li>
+    <li class="rounded-xl bg-white p-4 shadow-sm ring-1 ring-stone-200/70 dark:bg-white/5 dark:ring-white/10">
+      <p class="text-xs font-semibold text-accent dark:text-accent-dark">2 · Decide on idle projects</p>
+      <p class="mt-1 text-sm">{{if .Stale}}{{.Stale}} of your {{.Projects}} projects have been idle for over two weeks. Park or kill them to lighten the load.{{else}}Review the {{.Projects}} projects klaigo found, and mark folders that are not projects.{{end}}</p>
+      <a href="/projects" class="mt-2 inline-flex items-center gap-1 text-sm font-medium text-accent hover:underline dark:text-accent-dark">Project board {{icon "arrow" "h-4 w-4"}}</a>
+    </li>
+    <li class="rounded-xl bg-white p-4 shadow-sm ring-1 ring-stone-200/70 dark:bg-white/5 dark:ring-white/10">
+      <p class="text-xs font-semibold text-accent dark:text-accent-dark">3 · Tonight, try the dump</p>
+      <p class="mt-1 text-sm">Your agents offer it once near bedtime. Five minutes to write down what is still in your head.</p>
+      <a href="/method" class="mt-2 inline-flex items-center gap-1 text-sm font-medium text-accent hover:underline dark:text-accent-dark">How it works {{icon "arrow" "h-4 w-4"}}</a>
+    </li>
+  </ol>
+</section>
+<script>
+(function () {
+  var el = document.getElementById("welcome");
+  try { if (localStorage.getItem("klaigo-welcome-dismissed")) el.remove(); } catch (e) {}
+  var b = el && el.querySelector("[data-dismiss]");
+  if (b) b.addEventListener("click", function () { try { localStorage.setItem("klaigo-welcome-dismissed", "1"); } catch (e) {} el.remove(); });
+})();
+</script>
+{{end}}
 
 <!-- Status and tonight -->
 <section class="mt-6 grid gap-4 lg:grid-cols-3">

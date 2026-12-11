@@ -16,32 +16,46 @@ import (
 	"github.com/klaigo/klaigo/internal/ingest"
 	"github.com/klaigo/klaigo/internal/install"
 	"github.com/klaigo/klaigo/internal/load"
+	"github.com/klaigo/klaigo/internal/metrics"
 	"github.com/klaigo/klaigo/internal/night"
 	"github.com/klaigo/klaigo/internal/report"
+	"github.com/klaigo/klaigo/internal/setup"
 	"github.com/klaigo/klaigo/internal/store"
 )
 
-const usage = `klaigo: a private night loop for agent-heavy developers
+// version is set at release build time with -ldflags "-X main.version=...".
+var version = "dev"
+
+const usage = `klaigo: a private night loop for people who work with AI agents
 
 Usage:
-  klaigo install [--harness all|claude,codex,hermes] [--no-service] [--codex-pretrust]
-  klaigo uninstall [--harness ...] [--purge]
-  klaigo init              read all past sessions, check repositories, list what you carry
-  klaigo daemon            run the local daemon (started at login by install)
-  klaigo open [page]       open the local UI (home), or: dump, morning, projects, history, settings
+  klaigo                   first time: set up; afterwards: open the dashboard
+  klaigo setup             find your agents, read their history, connect them, start the dashboard
+                           (--yes, --bedtime HH:MM, --weekend-bedtime HH:MM, --harness claude,codex,hermes,
+                            --no-hooks, --no-service, --no-open, --codex-pretrust)
+  klaigo open [page]       open the dashboard, or: projects, dump, morning, method, settings
+  klaigo status            tonight's times, your load, and whether the daemon runs
   klaigo skip              not tonight: skip tonight's dump
-  klaigo status            show tonight's times and what klaigo has seen
-  klaigo ingest            read new session data from all harnesses once
-  klaigo report [--days N] projects of the last 14 days and late-night histogram
-  klaigo hook --harness H EVENT   called by the harness; EVENT is session-start, prompt or stop
+  klaigo init              re-read all history and print what it says
+  klaigo report [--days N] projects of the last 14 days and a late-night histogram
+  klaigo uninstall [--harness ...] [--purge]
+                           remove klaigo's hooks and login service (--purge: and all its data)
+  klaigo daemon            run the local daemon in the foreground
+  klaigo ingest            read new session data once
+  klaigo hook --harness H EVENT   called by your agents; EVENT is session-start, prompt or stop
+  klaigo version
 
 Data lives in ` + "$KLAIGO_HOME" + ` (default ~/.local/share/klaigo) and never leaves this machine.
 `
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Print(usage)
-		os.Exit(2)
+		if _, err := os.Stat(app.SettingsPath()); err != nil {
+			runSetup(nil)
+		} else {
+			runOpen(nil)
+		}
+		return
 	}
 	cmd, args := os.Args[1], os.Args[2:]
 	switch cmd {
@@ -64,33 +78,47 @@ func main() {
 			fatal(err)
 		}
 	case "open":
-		page := ""
-		if len(args) > 0 && args[0] != "home" {
-			page = args[0]
-		}
-		u := app.URL(app.LoadSettings(), page)
-		fmt.Println(u)
-		_ = daemon.OpenURL(u)
+		runOpen(args)
 	case "skip":
 		runSkip()
 	case "status":
 		runStatus()
-	case "install":
-		if err := install.Run(args, false); err != nil {
-			fatal(err)
-		}
-		fmt.Println()
-		runInit()
+	case "setup", "install":
+		runSetup(args)
 	case "uninstall":
+		daemon.Stop()
 		if err := install.Run(args, true); err != nil {
 			fatal(err)
 		}
+	case "version", "--version", "-v":
+		fmt.Println("klaigo", version)
 	case "-h", "--help", "help":
 		fmt.Print(usage)
 	default:
 		fmt.Fprintf(os.Stderr, "klaigo: unknown command %q\n\n%s", cmd, usage)
 		os.Exit(2)
 	}
+}
+
+func runSetup(args []string) {
+	if err := setup.Run(args); err != nil {
+		fatal(err)
+	}
+}
+
+func runOpen(args []string) {
+	page := ""
+	if len(args) > 0 && args[0] != "home" {
+		page = args[0]
+	}
+	if bin, err := os.Executable(); err == nil {
+		if err := daemon.Ensure(bin); err != nil {
+			fmt.Fprintln(os.Stderr, "klaigo:", err)
+		}
+	}
+	u := app.URL(app.LoadSettings(), page)
+	fmt.Println(u)
+	_ = daemon.OpenURL(u)
 }
 
 func runHook(args []string) {
@@ -144,7 +172,11 @@ func runInit() {
 	}
 	load.Text(os.Stdout, entries, total, s)
 	_ = st.Event(now, "init", "", "", map[string]any{"projects": len(entries), "load": total})
-	fmt.Printf("\nDecide on each in the ledger: %s\n", app.URL(s, "projects"))
+	if d, err := metrics.Build(st, s, now); err == nil {
+		fmt.Println()
+		setup.Summary(os.Stdout, d, s)
+	}
+	fmt.Printf("\nDashboard: %s\n", app.URL(s, ""))
 }
 
 func runSkip() {

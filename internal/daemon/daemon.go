@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -20,6 +21,7 @@ import (
 	"os/signal"
 	"runtime"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -64,6 +66,8 @@ func Run() error {
 		}
 	}()
 	log.Printf("klaigo daemon: UI on 127.0.0.1:%d, data in %s", s.Port, app.Home())
+	_ = os.WriteFile(pidPath(), []byte(strconv.Itoa(os.Getpid())+"\n"), 0o600)
+	defer os.Remove(pidPath())
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -181,22 +185,99 @@ func drainSpool(st *store.Store) {
 }
 
 // Probe reports whether the daemon answers on its port.
-func Probe(s app.Settings) string {
-	c := http.Client{Timeout: 300 * time.Millisecond}
-	r, err := c.Get("http://127.0.0.1:" + strconv.Itoa(s.Port) + "/healthz")
+// Running reports whether a klaigo daemon answers on the configured port.
+func Running(s app.Settings) bool { return PortOwner(s.Port) == "klaigo" }
+
+// PortOwner returns "klaigo" when a klaigo daemon answers on 127.0.0.1:port,
+// "free" when nothing listens there, and "other" for any other program.
+func PortOwner(port int) string {
+	c := http.Client{Timeout: 400 * time.Millisecond}
+	r, err := c.Get("http://127.0.0.1:" + strconv.Itoa(port) + "/healthz")
 	if err != nil {
-		return "not running"
+		if ln, lerr := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(port)); lerr == nil {
+			ln.Close()
+			return "free"
+		}
+		return "other"
 	}
-	r.Body.Close()
-	return "running on 127.0.0.1:" + strconv.Itoa(s.Port)
+	defer r.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(r.Body, 64))
+	if string(body) == web.HealthBody() {
+		return "klaigo"
+	}
+	return "other"
+}
+
+func Probe(s app.Settings) string {
+	if Running(s) {
+		return "running on 127.0.0.1:" + strconv.Itoa(s.Port)
+	}
+	return "not running"
+}
+
+func pidPath() string { return app.Home() + string(os.PathSeparator) + "daemon.pid" }
+
+// Stop ends the daemon recorded in the PID file, if it still answers.
+func Stop() {
+	b, err := os.ReadFile(pidPath())
+	if err != nil {
+		return
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil || !Running(app.LoadSettings()) {
+		return
+	}
+	if p, err := os.FindProcess(pid); err == nil {
+		if p.Signal(os.Interrupt) != nil {
+			_ = p.Kill()
+		}
+	}
+}
+
+// LogPath is where a daemon started in the background writes its log.
+func LogPath() string { return app.Home() + string(os.PathSeparator) + "daemon.log" }
+
+// Ensure starts the daemon in the background unless one already answers, and
+// waits up to three seconds for it to serve.
+func Ensure(bin string) error {
+	s := app.LoadSettings()
+	if Running(s) {
+		return nil
+	}
+	if err := app.EnsureHome(); err != nil {
+		return err
+	}
+	logf, err := os.OpenFile(LogPath(), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return err
+	}
+	defer logf.Close()
+	cmd := exec.Command(bin, "daemon")
+	cmd.Stdout, cmd.Stderr = logf, logf
+	detach(cmd)
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	_ = cmd.Process.Release()
+	for i := 0; i < 30; i++ {
+		time.Sleep(100 * time.Millisecond)
+		if Running(s) {
+			return nil
+		}
+	}
+	return fmt.Errorf("the daemon did not start; see %s", LogPath())
 }
 
 func OpenURL(u string) error {
-	name := "xdg-open"
-	if runtime.GOOS == "darwin" {
-		name = "open"
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "darwin":
+		cmd = exec.Command("open", u)
+	case "windows":
+		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", u)
+	default:
+		cmd = exec.Command("xdg-open", u)
 	}
-	cmd := exec.Command(name, u)
 	if err := cmd.Start(); err != nil {
 		return err
 	}

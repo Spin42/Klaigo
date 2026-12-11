@@ -3,9 +3,11 @@
 package web
 
 import (
+	"crypto/sha256"
 	"crypto/subtle"
 	"database/sql"
 	"embed"
+	"encoding/hex"
 	"html/template"
 	"log"
 	"math"
@@ -32,6 +34,13 @@ var appCSS []byte
 
 const cookieName = "klaigo"
 
+// HealthBody identifies the klaigo daemon serving this data directory, so
+// a klaigo of another user or data directory on the same port is told apart.
+func HealthBody() string {
+	sum := sha256.Sum256([]byte(app.Home()))
+	return "klaigo ok " + hex.EncodeToString(sum[:6]) + "\n"
+}
+
 // SkipFunc records "not tonight" for a night.
 type SkipFunc func(st *store.Store, nightKey string, now time.Time, via string) error
 
@@ -46,6 +55,7 @@ type Server struct {
 
 func New(st *store.Store, token string, port int, skip SkipFunc) *Server {
 	s := &Server{st: st, token: token, port: port, skip: skip, mux: http.NewServeMux()}
+	health := HealthBody()
 	s.t = template.Must(template.New("").Funcs(template.FuncMap{
 		"hm":        func(t time.Time) string { return t.Format("15:04") },
 		"day":       func(t time.Time) string { return t.Format("Mon 2 Jan") },
@@ -56,6 +66,7 @@ func New(st *store.Store, token string, port int, skip SkipFunc) *Server {
 		"pct100":    func(f float64) int { return int(math.Round(math.Max(0, math.Min(1, f)) * 100)) },
 		"join":      strings.Join,
 		"lower":     strings.ToLower,
+		"thousands": thousands,
 		"split":     func(s string) []string { return strings.FieldsFunc(s, func(r rune) bool { return r == ',' }) },
 		"icon":      icon,
 		"levelIcon": levelIcon,
@@ -68,7 +79,7 @@ func New(st *store.Store, token string, port int, skip SkipFunc) *Server {
 		w.Header().Set("Cache-Control", "no-cache")
 		_, _ = w.Write(appCSS)
 	})
-	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("ok\n")) })
+	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(health)) })
 	s.mux.HandleFunc("GET /k/{token}/{page...}", s.login)
 	s.mux.HandleFunc("GET /{$}", s.auth(s.home))
 	s.mux.HandleFunc("GET /home", func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/", http.StatusSeeOther) })
@@ -187,7 +198,8 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.render(w, "home", map[string]any{
-		"Title": "Dashboard", "D": d, "LoadInd": loadInd, "Others": others, "Top": top,
+		"Welcome": s.welcome(d),
+		"Title":   "Dashboard", "D": d, "LoadInd": loadInd, "Others": others, "Top": top,
 		"Today":      now.Format("Monday 2 January"),
 		"Sources":    strings.Join(harnesses, ", "),
 		"StatusLine": statusLine(d),
@@ -200,6 +212,55 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 		"WeekChart":  WeekBars(d.Weeks),
 		"DayChart":   DayBars(d.Days),
 	})
+}
+
+type welcome struct {
+	Sources  []source
+	Since    time.Time
+	Days     int
+	Stale    int
+	Projects int
+}
+
+type source struct {
+	Label   string
+	Prompts int
+}
+
+// welcome is shown until the first dump is written: what klaigo read and
+// where to start. nil afterwards.
+func (s *Server) welcome(d *metrics.Dashboard) *welcome {
+	var dumps int
+	_ = s.st.DB.QueryRow(`SELECT COUNT(*) FROM dumps WHERE closed_at IS NOT NULL`).Scan(&dumps)
+	if dumps > 0 {
+		return nil
+	}
+	wl := &welcome{Projects: len(d.Projects)}
+	labels := map[string]string{"claude": "Claude Code", "codex": "Codex", "hermes": "Hermes"}
+	rows, err := s.st.DB.Query(`SELECT harness, COUNT(*), MIN(ts) FROM messages WHERE kind = 'human' GROUP BY harness ORDER BY COUNT(*) DESC`)
+	if err == nil {
+		for rows.Next() {
+			var h string
+			var n int
+			var since int64
+			if rows.Scan(&h, &n, &since) == nil {
+				wl.Sources = append(wl.Sources, source{labels[h], n})
+				if t := time.Unix(since, 0); wl.Since.IsZero() || t.Before(wl.Since) {
+					wl.Since = t
+				}
+			}
+		}
+		rows.Close()
+	}
+	if !wl.Since.IsZero() {
+		wl.Days = int(d.Now.Sub(wl.Since).Hours()/24) + 1
+	}
+	for _, e := range d.Projects {
+		if e.State == "active" && e.Days > 14 {
+			wl.Stale++
+		}
+	}
+	return wl
 }
 
 func statusLine(d *metrics.Dashboard) string {
@@ -216,6 +277,14 @@ func statusLine(d *metrics.Dashboard) string {
 		return "One of eight indicators is outside its OK range."
 	}
 	return strconv.Itoa(n) + " of eight indicators are outside their OK range. The main ones:"
+}
+
+func thousands(n int) string {
+	s := strconv.Itoa(n)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s
 }
 
 func span(d time.Duration) string {
@@ -239,11 +308,11 @@ func (s *Server) methodPage(w http.ResponseWriter, r *http.Request) {
 // ---- dump
 
 type dumpRow struct {
-	ID       int64
-	Opened   int64
-	Closed   sql.NullInt64
-	Skipped  bool
-	Body     string
+	ID      int64
+	Opened  int64
+	Closed  sql.NullInt64
+	Skipped bool
+	Body    string
 }
 
 func (s *Server) dumpPage(w http.ResponseWriter, r *http.Request) {
