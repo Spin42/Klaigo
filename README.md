@@ -43,7 +43,7 @@ klaigo is built on a few convictions:
 ## Install
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/spin42/klaigo/main/scripts/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Spin42/Klaigo/main/scripts/install.sh | sh
 ```
 
 The script downloads the release for your system, checks its SHA-256, puts

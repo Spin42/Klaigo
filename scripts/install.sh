@@ -2,7 +2,7 @@
 # Install klaigo: download the release for this machine, check its checksum,
 # put the binary in ~/.local/bin and start the guided setup.
 #
-#   curl -fsSL https://raw.githubusercontent.com/spin42/klaigo/main/scripts/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/Spin42/Klaigo/main/scripts/install.sh | sh
 #
 # Environment:
 #   KLAIGO_REPO      GitHub owner/repo to download from
@@ -12,7 +12,7 @@
 #   KLAIGO_NO_SETUP  set to 1 to skip the guided setup
 set -eu
 
-repo="${KLAIGO_REPO:-spin42/klaigo}"
+repo="${KLAIGO_REPO:-Spin42/Klaigo}"
 version="${KLAIGO_VERSION:-latest}"
 bin_dir="${KLAIGO_BIN_DIR:-$HOME/.local/bin}"
 
