@@ -53,3 +53,18 @@ func TestMorningKey(t *testing.T) {
 		t.Errorf("afternoon: %q", k)
 	}
 }
+
+func TestUpcoming(t *testing.T) {
+	s := app.DefaultSettings() // morning 06:00
+	for now, key := range map[string]string{
+		"2026-12-11 01:00": "2026-12-10", // still last night
+		"2026-12-11 05:59": "2026-12-10",
+		"2026-12-11 06:00": "2026-12-11", // morning: tonight is Friday
+		"2026-12-11 09:43": "2026-12-11",
+		"2026-12-11 21:00": "2026-12-11",
+	} {
+		if got := Upcoming(at(now), s, 30).Key; got != key {
+			t.Errorf("Upcoming(%s) = %s, want %s", now, got, key)
+		}
+	}
+}

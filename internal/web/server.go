@@ -145,7 +145,7 @@ func (s *Server) render(w http.ResponseWriter, name string, data map[string]any)
 
 func (s *Server) tonight(now time.Time) (app.Settings, night.Night) {
 	cfg := app.LoadSettings()
-	return cfg, night.Of(now, cfg, app.EffectiveLead(cfg))
+	return cfg, night.Upcoming(now, cfg, app.EffectiveLead(cfg))
 }
 
 // ---- home

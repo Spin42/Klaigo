@@ -377,7 +377,7 @@ func heatmap(sn *load.Snapshot, s app.Settings, lead int, now time.Time) Heatmap
 }
 
 func tonight(st *store.Store, ns []NightPoint, h Heatmap, s app.Settings, lead int, now time.Time) Tonight {
-	n := night.Of(now, s, lead)
+	n := night.Upcoming(now, s, lead)
 	t := Tonight{Night: n, InWindDown: n.InWindDown(now), Closed: st.NightClosed(n.Key), Weekday: n.Evening.Weekday().String()}
 	for _, np := range ns {
 		if np.Night.Key == n.Key || np.Night.Evening.Weekday() != n.Evening.Weekday() || np.Prompts == 0 {

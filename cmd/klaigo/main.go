@@ -165,7 +165,7 @@ func runStatus() {
 	now := app.Now()
 	s := app.LoadSettings()
 	lead := app.EffectiveLead(s)
-	n := night.Of(now, s, lead)
+	n := night.Upcoming(now, s, lead)
 	fmt.Printf("Night of %s: wind-down %s, bedtime %s (lead %d min), ends %s\n", n.Key,
 		n.WindDown.Format("Mon 15:04"), n.Bedtime.Format("Mon 15:04"), lead, n.End.Format("Mon 15:04"))
 	switch {

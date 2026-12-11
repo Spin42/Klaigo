@@ -33,6 +33,17 @@ func Of(t time.Time, s app.Settings, leadMinutes int) Night {
 }
 
 // ForEvening builds the night whose evening is on day d.
+// Upcoming is the night a person means by "tonight": the current night until
+// its morning, and the coming evening from then on.
+func Upcoming(t time.Time, s app.Settings, leadMinutes int) Night {
+	n := Of(t, s, leadMinutes)
+	if !t.Before(n.End) {
+		t = t.Local()
+		return ForEvening(time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.Local), s, leadMinutes)
+	}
+	return n
+}
+
 func ForEvening(d time.Time, s app.Settings, leadMinutes int) Night {
 	clock := s.BedtimeWeekday
 	if wd := d.Weekday(); wd == time.Friday || wd == time.Saturday {
