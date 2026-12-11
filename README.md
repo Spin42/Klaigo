@@ -50,7 +50,7 @@ The script downloads the release for your system, checks its SHA-256, puts
 `klaigo` in `~/.local/bin` and starts the guided setup. Read it first if you
 prefer: [`scripts/install.sh`](scripts/install.sh).
 
-From source, with Go 1.22 or later:
+From source, with Go 1.22 or later (1.23 or later on macOS, whose loader rejects binaries from older Go releases):
 
 ```sh
 go install github.com/spin42/klaigo/cmd/klaigo@latest
