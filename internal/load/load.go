@@ -52,6 +52,7 @@ type Entry struct {
 	ActiveDays  int       // distinct days with typed prompts, last 30 days
 	Dirty       int       // -1 unknown
 	Ahead       int       // -1 unknown
+	Worktrees   int       // linked worktrees besides the main checkout
 	Recency     float64
 	Engagement  float64
 	Openness    float64
@@ -60,56 +61,117 @@ type Entry struct {
 	Reasons     []string
 }
 
-// Compute returns every project with a non-negligible weight or activity
-// in the last 14 days, heaviest first, and the total weight.
-func Compute(st *store.Store, halfLifeDays int, now time.Time) ([]Entry, float64, error) {
+// Prompt is one prompt the person typed, attributed to a project.
+type Prompt struct {
+	At      time.Time
+	Project int64
+}
+
+type project struct {
+	ID          int64
+	Label       string
+	State       string
+	Note        string
+	StateAt     time.Time
+	Dirty       int
+	Ahead       int
+	Worktrees   int
+	Harnesses   string
+	LastSession time.Time
+	prompts     []time.Time // ascending
+}
+
+// Snapshot holds the projects and typed prompts of the last 120 days so the
+// load can be weighed at any moment in that range without new queries.
+type Snapshot struct {
+	Prompts  []Prompt // ascending
+	projects []*project
+	st       *store.Store
+}
+
+// Load reads a snapshot from the store.
+func Load(st *store.Store, now time.Time) (*Snapshot, error) {
+	since := now.AddDate(0, 0, -120)
+	sn := &Snapshot{st: st}
+	byID := map[int64]*project{}
+	rows, err := st.DB.Query(`
+SELECT p.id, p.label, p.state, p.note, p.state_at, p.repo_dirty, p.repo_ahead, p.repo_worktrees,
+       COALESCE((SELECT GROUP_CONCAT(DISTINCT se.harness) FROM sessions se WHERE se.project_id = p.id), ''),
+       COALESCE((SELECT MAX(se.last_at) FROM sessions se WHERE se.project_id = p.id), 0)
+FROM projects p WHERE p.merged_into IS NULL`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		p := &project{}
+		var stateAt, last int64
+		if err := rows.Scan(&p.ID, &p.Label, &p.State, &p.Note, &stateAt, &p.Dirty, &p.Ahead, &p.Worktrees, &p.Harnesses, &last); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		p.StateAt, p.LastSession = time.Unix(stateAt, 0), time.Unix(last, 0)
+		sn.projects = append(sn.projects, p)
+		byID[p.ID] = p
+	}
+	rows.Close()
+	rows, err = st.DB.Query(`
+SELECT m.ts, COALESCE(se.project_id, 0) FROM messages m
+JOIN sessions se ON se.harness = m.harness AND se.session_id = m.session_id
+WHERE m.kind = 'human' AND m.ts >= ? ORDER BY m.ts`, since.Unix())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var ts, pid int64
+		if err := rows.Scan(&ts, &pid); err != nil {
+			return nil, err
+		}
+		t := time.Unix(ts, 0)
+		sn.Prompts = append(sn.Prompts, Prompt{At: t, Project: pid})
+		if p := byID[pid]; p != nil {
+			p.prompts = append(p.prompts, t)
+		}
+	}
+	return sn, rows.Err()
+}
+
+// At weighs every project as of t, heaviest first. A ledger decision made
+// after t does not apply before it.
+func (sn *Snapshot) At(t time.Time, halfLifeDays int) ([]Entry, float64) {
 	if halfLifeDays <= 0 {
 		halfLifeDays = 7
 	}
-	rows, err := st.DB.Query(`
-SELECT p.id, p.label, p.state, p.note, p.repo_dirty, p.repo_ahead,
-       COALESCE((SELECT MAX(m.ts) FROM messages m JOIN sessions se
-                 ON se.harness = m.harness AND se.session_id = m.session_id
-                 WHERE se.project_id = p.id AND m.kind = 'human'), 0),
-       COALESCE((SELECT MAX(se.last_at) FROM sessions se WHERE se.project_id = p.id), 0),
-       COALESCE((SELECT COUNT(DISTINCT date(m.ts, 'unixepoch', 'localtime')) FROM messages m JOIN sessions se
-                 ON se.harness = m.harness AND se.session_id = m.session_id
-                 WHERE se.project_id = p.id AND m.kind = 'human' AND m.ts >= ?), 0),
-       COALESCE((SELECT GROUP_CONCAT(DISTINCT se.harness) FROM sessions se WHERE se.project_id = p.id), '')
-FROM projects p WHERE p.merged_into IS NULL`, now.AddDate(0, 0, -30).Unix())
-	if err != nil {
-		return nil, 0, err
-	}
+	monthAgo := t.AddDate(0, 0, -30)
 	var out []Entry
-	for rows.Next() {
-		var e Entry
-		var human, last int64
-		if err := rows.Scan(&e.ID, &e.Label, &e.State, &e.Note, &e.Dirty, &e.Ahead, &human, &last, &e.ActiveDays, &e.Harnesses); err != nil {
-			rows.Close()
-			return nil, 0, err
+	for _, p := range sn.projects {
+		i := sort.Search(len(p.prompts), func(i int) bool { return p.prompts[i].After(t) })
+		var last time.Time
+		if i > 0 {
+			last = p.prompts[i-1]
+		} else if !p.LastSession.After(t) && !p.LastSession.IsZero() && p.LastSession.Unix() > 0 {
+			last = p.LastSession // sessions seen only through hooks
 		}
-		ts := human
-		if ts == 0 {
-			ts = last
-		}
-		if ts == 0 || now.Sub(time.Unix(ts, 0)) > Window {
+		if last.IsZero() || t.Sub(last) > Window {
 			continue
 		}
-		e.LastHuman = time.Unix(ts, 0)
-		weigh(&e, halfLifeDays, now)
-		recent := now.Sub(e.LastHuman) <= 14*24*time.Hour
-		if e.Weight >= minShown || recent {
+		days := map[string]bool{}
+		for j := i - 1; j >= 0 && p.prompts[j].After(monthAgo); j-- {
+			days[p.prompts[j].Format("2006-01-02")] = true
+		}
+		e := Entry{ID: p.ID, Label: p.Label, State: p.State, Note: p.Note, Harnesses: p.Harnesses,
+			LastHuman: last, ActiveDays: len(days), Dirty: p.Dirty, Ahead: p.Ahead, Worktrees: p.Worktrees}
+		if p.StateAt.After(t) {
+			e.State, e.Note = "active", ""
+		}
+		weigh(&e, halfLifeDays, t)
+		if e.Weight >= minShown || t.Sub(last) <= 14*24*time.Hour {
 			out = append(out, e)
 		}
 	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return nil, 0, err
-	}
 	var total float64
-	for i := range out {
-		total += out[i].Weight
-		out[i].Dirs = dirs(st, out[i].ID)
+	for _, e := range out {
+		total += e.Weight
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Weight != out[j].Weight {
@@ -117,6 +179,20 @@ FROM projects p WHERE p.merged_into IS NULL`, now.AddDate(0, 0, -30).Unix())
 		}
 		return out[i].LastHuman.After(out[j].LastHuman)
 	})
+	return out, total
+}
+
+// Compute returns every project with a non-negligible weight or activity
+// in the last 14 days, heaviest first, with their directories, and the total.
+func Compute(st *store.Store, halfLifeDays int, now time.Time) ([]Entry, float64, error) {
+	sn, err := Load(st, now)
+	if err != nil {
+		return nil, 0, err
+	}
+	out, total := sn.At(now, halfLifeDays)
+	for i := range out {
+		out[i].Dirs = dirs(st, out[i].ID)
+	}
 	return out, total, nil
 }
 
@@ -128,7 +204,7 @@ func weigh(e *Entry, halfLife int, now time.Time) {
 	e.Recency = math.Pow(0.5, e.Days/float64(halfLife))
 	e.Engagement = math.Min(1, 0.5+0.05*float64(e.ActiveDays))
 	switch {
-	case e.Dirty > 0 || e.Ahead > 0:
+	case e.Dirty > 0 || e.Ahead > 0 || e.Worktrees > 0:
 		e.Openness = 1
 		var parts []string
 		if e.Dirty > 0 {
@@ -136,6 +212,9 @@ func weigh(e *Entry, halfLife int, now time.Time) {
 		}
 		if e.Ahead > 0 {
 			parts = append(parts, strconv.Itoa(e.Ahead)+" commits on no remote")
+		}
+		if e.Worktrees > 0 {
+			parts = append(parts, strconv.Itoa(e.Worktrees)+" extra worktrees")
 		}
 		e.Reasons = append(e.Reasons, strings.Join(parts, ", "))
 	case e.Dirty == 0 && e.Ahead == 0:
@@ -189,38 +268,55 @@ SELECT p.id FROM projects p WHERE p.merged_into IS NULL AND p.state NOT IN ('kil
 	}
 	rows.Close()
 	for _, id := range ids {
-		dirty, ahead := -1, -1
+		dirty, ahead, trees := -1, -1, 0
 		for _, d := range dirs(st, id) {
-			dd, aa, ok := RepoState(d)
+			r, ok := RepoState(d)
 			if !ok {
 				continue
 			}
-			dirty, ahead = max(dirty, 0)+dd, max(ahead, 0)+aa
+			dirty, ahead, trees = max(dirty, 0)+r.Dirty, max(ahead, 0)+r.Ahead, trees+r.Worktrees
 		}
-		_, _ = st.DB.Exec(`UPDATE projects SET repo_dirty = ?, repo_ahead = ?, repo_checked_at = ? WHERE id = ?`,
-			dirty, ahead, now.Unix(), id)
+		_, _ = st.DB.Exec(`UPDATE projects SET repo_dirty = ?, repo_ahead = ?, repo_worktrees = ?, repo_checked_at = ? WHERE id = ?`,
+			dirty, ahead, trees, now.Unix(), id)
 	}
 	return len(ids)
 }
 
-// RepoState counts uncommitted files and commits that are on no remote.
-func RepoState(dir string) (dirty, ahead int, ok bool) {
+type Repo struct {
+	Dirty     int // uncommitted files, untracked included
+	Ahead     int // commits on no remote
+	Worktrees int // linked worktrees besides the main checkout
+}
+
+// RepoState counts unfinished work in a repository. Counts only: no file
+// names or commit messages are kept.
+func RepoState(dir string) (Repo, bool) {
+	var r Repo
 	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
-		return 0, 0, false
+		return r, false
 	}
 	out, err := git(dir, "status", "--porcelain=v1", "--untracked-files=normal")
 	if err != nil {
-		return 0, 0, false
+		return r, false
 	}
+	r.Dirty = countLines(out, "")
+	if c, err := git(dir, "rev-list", "--count", "HEAD", "--not", "--remotes"); err == nil {
+		r.Ahead, _ = strconv.Atoi(strings.TrimSpace(c))
+	}
+	if w, err := git(dir, "worktree", "list", "--porcelain"); err == nil {
+		r.Worktrees = max(countLines(w, "worktree ")-1, 0)
+	}
+	return r, true
+}
+
+func countLines(out, prefix string) int {
+	n := 0
 	for _, l := range strings.Split(out, "\n") {
-		if strings.TrimSpace(l) != "" {
-			dirty++
+		if strings.TrimSpace(l) != "" && strings.HasPrefix(l, prefix) {
+			n++
 		}
 	}
-	if c, err := git(dir, "rev-list", "--count", "HEAD", "--not", "--remotes"); err == nil {
-		ahead, _ = strconv.Atoi(strings.TrimSpace(c))
-	}
-	return dirty, ahead, true
+	return n
 }
 
 func git(dir string, args ...string) (string, error) {
@@ -282,4 +378,38 @@ func trunc(s string, n int) string {
 		return s
 	}
 	return string(r[:n-1]) + "…"
+}
+
+// WIP is a rough size of the unfinished work in a project's repository:
+// uncommitted files plus unpushed commits, with each extra worktree
+// counted as three. -1 when there is no repository or it was not checked.
+func (e Entry) WIP() int {
+	if e.Dirty < 0 {
+		return -1
+	}
+	return e.Dirty + max(e.Ahead, 0) + 3*e.Worktrees
+}
+
+// Board columns of the project ledger, in display order.
+var Columns = []struct{ Key, Title, Hint string }{
+	{"lots", "Lots of WIP", "More than 15 uncommitted files and unpushed commits, or several worktrees"},
+	{"some", "Some WIP", "A few uncommitted files, unpushed commits or one extra worktree"},
+	{"clean", "Clean and pushed", "Nothing unfinished in the repository"},
+	{"norepo", "No repository", "Not a git repository, or not checked yet"},
+	{"decided", "Decided", "Parked, killed or finished"},
+}
+
+// Column places the entry on the ledger board.
+func (e Entry) Column() string {
+	switch {
+	case e.State != "active":
+		return "decided"
+	case e.WIP() < 0:
+		return "norepo"
+	case e.WIP() == 0:
+		return "clean"
+	case e.WIP() > 15 || e.Worktrees >= 2:
+		return "lots"
+	}
+	return "some"
 }

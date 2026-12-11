@@ -1,2 +1,3 @@
 /klaigo
 *.klaigo-tmp
+node_modules/

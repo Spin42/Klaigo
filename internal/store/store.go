@@ -100,7 +100,8 @@ CREATE TABLE IF NOT EXISTS items (
 var columns = []struct{ table, name, decl string }{
 	{"projects", "repo_dirty", "INTEGER NOT NULL DEFAULT -1"},     // changed files, -1 = unknown or no repository
 	{"projects", "repo_ahead", "INTEGER NOT NULL DEFAULT -1"},     // commits on no remote
-	{"projects", "repo_checked_at", "INTEGER NOT NULL DEFAULT 0"}, //
+	{"projects", "repo_checked_at", "INTEGER NOT NULL DEFAULT 0"},
+	{"projects", "repo_worktrees", "INTEGER NOT NULL DEFAULT 0"}, // linked worktrees besides the main one
 }
 
 func migrate(db *sql.DB) error {

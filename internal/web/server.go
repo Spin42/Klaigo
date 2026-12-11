@@ -1,5 +1,5 @@
-// Package web serves klaigo's local pages on 127.0.0.1: the brain dump, the
-// morning view, the project ledger, the late-hours history and settings.
+// Package web serves klaigo's local pages on 127.0.0.1: the dashboard, the
+// project board, the brain dump, the morning view, the method and settings.
 package web
 
 import (
@@ -8,6 +8,7 @@ import (
 	"embed"
 	"html/template"
 	"log"
+	"math"
 	"net"
 	"net/http"
 	"strconv"
@@ -16,13 +17,18 @@ import (
 
 	"github.com/klaigo/klaigo/internal/app"
 	"github.com/klaigo/klaigo/internal/load"
+	"github.com/klaigo/klaigo/internal/metrics"
 	"github.com/klaigo/klaigo/internal/night"
-	"github.com/klaigo/klaigo/internal/report"
 	"github.com/klaigo/klaigo/internal/store"
 )
 
 //go:embed templates/*.html
 var files embed.FS
+
+// app.css is built by Tailwind from assets/input.css (make css).
+//
+//go:embed static/app.css
+var appCSS []byte
 
 const cookieName = "klaigo"
 
@@ -41,17 +47,27 @@ type Server struct {
 func New(st *store.Store, token string, port int, skip SkipFunc) *Server {
 	s := &Server{st: st, token: token, port: port, skip: skip, mux: http.NewServeMux()}
 	s.t = template.Must(template.New("").Funcs(template.FuncMap{
-		"hm":    func(t time.Time) string { return t.Format("15:04") },
-		"day":   func(t time.Time) string { return t.Format("Mon 02 Jan") },
-		"ago":   ago,
-		"pct":   func(b int) int { return b * 100 / 24 },
-		"bkt":   report.Bucket,
-		"plus1": func(i int) int { return i + 1 },
-		"f1":    func(f float64) string { return strconv.FormatFloat(f, 'f', 1, 64) },
-		"f2":    func(f float64) string { return strconv.FormatFloat(f, 'f', 2, 64) },
-		"join":  strings.Join,
+		"hm":        func(t time.Time) string { return t.Format("15:04") },
+		"day":       func(t time.Time) string { return t.Format("Mon 2 Jan") },
+		"ago":       ago,
+		"f0":        func(f float64) string { return strconv.FormatFloat(f, 'f', 0, 64) },
+		"f1":        func(f float64) string { return strconv.FormatFloat(f, 'f', 1, 64) },
+		"f2":        func(f float64) string { return strconv.FormatFloat(f, 'f', 2, 64) },
+		"pct100":    func(f float64) int { return int(math.Round(math.Max(0, math.Min(1, f)) * 100)) },
+		"join":      strings.Join,
+		"lower":     strings.ToLower,
+		"split":     func(s string) []string { return strings.FieldsFunc(s, func(r rune) bool { return r == ',' }) },
+		"icon":      icon,
+		"levelIcon": levelIcon,
+		"spark":     func(v []float64) template.HTML { return Sparkline(v, 0) },
+		"ref":       func(k string) metrics.Reference { return metrics.References[k] },
 	}).ParseFS(files, "templates/*.html"))
 
+	s.mux.HandleFunc("GET /static/app.css", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/css; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache")
+		_, _ = w.Write(appCSS)
+	})
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("ok\n")) })
 	s.mux.HandleFunc("GET /k/{token}/{page...}", s.login)
 	s.mux.HandleFunc("GET /{$}", s.auth(s.home))
@@ -63,7 +79,8 @@ func New(st *store.Store, token string, port int, skip SkipFunc) *Server {
 	s.mux.HandleFunc("POST /items/{id}", s.auth(s.itemResolve))
 	s.mux.HandleFunc("GET /projects", s.auth(s.projectsPage))
 	s.mux.HandleFunc("POST /projects/{id}", s.auth(s.projectAction))
-	s.mux.HandleFunc("GET /history", s.auth(s.historyPage))
+	s.mux.HandleFunc("GET /history", func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/#patterns", http.StatusSeeOther) })
+	s.mux.HandleFunc("GET /method", s.auth(s.methodPage))
 	s.mux.HandleFunc("GET /settings", s.auth(s.settingsPage))
 	s.mux.HandleFunc("POST /settings", s.auth(s.settingsSave))
 	s.mux.HandleFunc("POST /wipe", s.auth(s.wipe))
@@ -82,7 +99,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("X-Frame-Options", "DENY")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'")
+	w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data:")
 	s.mux.ServeHTTP(w, r)
 }
 
@@ -135,14 +152,88 @@ func (s *Server) tonight(now time.Time) (app.Settings, night.Night) {
 
 func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 	now := app.Now()
-	cfg, n := s.tonight(now)
-	first, decisions, _ := s.st.OpenItems(now)
-	_, total, _ := load.Compute(s.st, cfg.LoadHalfLife, now)
-	s.render(w, "home", map[string]any{"Load": total,
-		"Night": n, "Now": now, "Closed": s.st.NightClosed(n.Key), "InWindDown": n.InWindDown(now),
-		"Active": s.st.ActiveCount(now.AddDate(0, 0, -14)), "Limit": cfg.ActiveLimit,
-		"First": first, "Decisions": decisions, "Lead": app.EffectiveLead(cfg),
+	cfg := app.LoadSettings()
+	d, err := metrics.Build(s.st, cfg, now)
+	if err != nil {
+		http.Error(w, err.Error(), 500)
+		return
+	}
+	var loadInd metrics.Indicator
+	var others []metrics.Indicator
+	for _, ind := range d.Indicators {
+		if ind.Key == "load" {
+			loadInd = ind
+		} else {
+			others = append(others, ind)
+		}
+	}
+	top := d.Projects
+	if len(top) > 5 {
+		top = top[:5]
+	}
+	scale := math.Max(float64(cfg.ActiveLimit)*2, d.Load*1.1)
+	countdown := ""
+	if wd := d.Tonight.Night.WindDown; wd.After(now) {
+		countdown = "in " + span(wd.Sub(now))
+	} else if d.Tonight.InWindDown {
+		countdown = "now"
+	}
+	var harnesses []string
+	for _, src := range []struct{ name, label string }{{"claude", "Claude Code"}, {"codex", "Codex"}, {"hermes", "Hermes"}} {
+		var n int
+		_ = s.st.DB.QueryRow(`SELECT COUNT(*) FROM sessions WHERE harness = ?`, src.name).Scan(&n)
+		if n > 0 {
+			harnesses = append(harnesses, src.label)
+		}
+	}
+	s.render(w, "home", map[string]any{
+		"Title": "Dashboard", "D": d, "LoadInd": loadInd, "Others": others, "Top": top,
+		"Today":      now.Format("Monday 2 January"),
+		"Sources":    strings.Join(harnesses, ", "),
+		"StatusLine": statusLine(d),
+		"Countdown":  countdown,
+		"GaugePct":   int(math.Min(100, d.Load/scale*100)),
+		"LimitPct":   int(float64(cfg.ActiveLimit) / scale * 100),
+		"LoadChart":  LoadChart(d.LoadTrend, float64(cfg.ActiveLimit)),
+		"StopChart":  StopChart(d.Nights),
+		"HeatChart":  Heatmap(d.Heat),
+		"WeekChart":  WeekBars(d.Weeks),
+		"DayChart":   DayBars(d.Days),
 	})
+}
+
+func statusLine(d *metrics.Dashboard) string {
+	n := 0
+	for _, ind := range d.Indicators {
+		if ind.Level == metrics.Stretched || ind.Level == metrics.High {
+			n++
+		}
+	}
+	switch n {
+	case 0:
+		return "All eight indicators are in their OK range."
+	case 1:
+		return "One of eight indicators is outside its OK range."
+	}
+	return strconv.Itoa(n) + " of eight indicators are outside their OK range. The main ones:"
+}
+
+func span(d time.Duration) string {
+	h := int(d.Hours())
+	m := int(d.Minutes()) % 60
+	if h == 0 {
+		return strconv.Itoa(m) + " min"
+	}
+	return strconv.Itoa(h) + " h " + strconv.Itoa(m) + " min"
+}
+
+func (s *Server) methodPage(w http.ResponseWriter, r *http.Request) {
+	var refs []metrics.Reference
+	for _, k := range metrics.RefOrder {
+		refs = append(refs, metrics.References[k])
+	}
+	s.render(w, "method", map[string]any{"Title": "How it works", "Methods": metrics.Methods, "Refs": refs,
+		"OK": metrics.OK, "Stretched": metrics.Stretched, "High": metrics.High})
 }
 
 // ---- dump
@@ -266,7 +357,7 @@ func (s *Server) morningPage(w http.ResponseWriter, r *http.Request) {
 			_ = s.st.Event(now, "morning_shown", "", "", map[string]any{"via": "web"})
 		}
 	}
-	s.render(w, "morning", map[string]any{"First": first, "Decisions": decisions})
+	s.render(w, "morning", map[string]any{"Title": "Morning", "First": first, "Decisions": decisions, "Today": now.Format("Monday 2 January")})
 }
 
 func (s *Server) itemResolve(w http.ResponseWriter, r *http.Request) {
@@ -288,6 +379,11 @@ func (s *Server) itemResolve(w http.ResponseWriter, r *http.Request) {
 
 // ---- projects
 
+type column struct {
+	Key, Title, Hint string
+	Cards            []load.Entry
+}
+
 func (s *Server) projectsPage(w http.ResponseWriter, r *http.Request) {
 	now := app.Now()
 	cfg := app.LoadSettings()
@@ -296,8 +392,16 @@ func (s *Server) projectsPage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), 500)
 		return
 	}
+	var cols []column
+	byKey := map[string]int{}
+	for _, c := range load.Columns {
+		byKey[c.Key] = len(cols)
+		cols = append(cols, column{Key: c.Key, Title: c.Title, Hint: c.Hint})
+	}
 	active, stale := 0, 0
 	for _, e := range entries {
+		i := byKey[e.Column()]
+		cols[i].Cards = append(cols[i].Cards, e)
 		if e.State == "active" {
 			active++
 			if e.Days > 14 {
@@ -305,8 +409,8 @@ func (s *Server) projectsPage(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	s.render(w, "projects", map[string]any{"Projects": entries, "Total": total, "Active": active, "Stale": stale,
-		"Limit": cfg.ActiveLimit, "HalfLife": cfg.LoadHalfLife})
+	s.render(w, "projects", map[string]any{"Title": "Projects", "Columns": cols, "All": entries, "Total": total,
+		"Active": active, "Stale": stale, "Limit": cfg.ActiveLimit})
 }
 
 func (s *Server) projectAction(w http.ResponseWriter, r *http.Request) {
@@ -341,16 +445,6 @@ func (s *Server) projectAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, "/projects", http.StatusSeeOther)
-}
-
-// ---- history
-
-func (s *Server) historyPage(w http.ResponseWriter, r *http.Request) {
-	now := app.Now()
-	cfg := app.LoadSettings()
-	ns := report.Nights(s.st, cfg, now, 28)
-	s.render(w, "history", map[string]any{"Nights": ns, "Weeks": report.Weeks(ns), "Lead": app.EffectiveLead(cfg),
-		"Axis": []string{"18:00", "20:00", "22:00", "00:00", "02:00", "04:00"}})
 }
 
 // ---- settings

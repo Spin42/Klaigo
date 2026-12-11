@@ -1,16 +1,198 @@
 {{define "home.html"}}{{template "head" .}}
-<h1>Tonight</h1>
-<p>Wind-down {{hm .Night.WindDown}}, bedtime {{hm .Night.Bedtime}}. <span class="muted">Lead time {{.Lead}} min.</span></p>
-{{if .Closed}}<p class="muted">Tonight's dump is closed.</p>
-{{else if .InWindDown}}<p><a href="/dump">Open the dump</a></p>
-{{end}}
-<p>You are carrying about {{f1 .Load}} projects' worth. Your limit: {{.Limit}}. <a href="/projects">Ledger</a></p>
-
-{{if or .First .Decisions}}
-<h2>Carried from the last dump</h2>
-<div class="card">
-{{with .First}}<div class="item"><span>First step: {{.Text}}{{if .Project}} <span class="tag">{{.Project}}</span>{{end}}</span></div>{{end}}
-{{range .Decisions}}<div class="item"><span>Decision: {{.Text}}</span></div>{{end}}
+{{$d := .D}}
+<div class="flex flex-wrap items-end justify-between gap-3">
+  <div>
+    <p class="eyebrow">{{.Today}}</p>
+    <h1 class="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">Dashboard</h1>
+  </div>
+  <p class="text-sm muted">{{$d.Prompts}} prompts you typed in the last 120 days, from {{.Sources}}</p>
 </div>
-{{end}}
+
+<!-- Status and tonight -->
+<section class="mt-6 grid gap-4 lg:grid-cols-3">
+  <div class="card card-pad lg:col-span-2">
+    <div class="flex items-start gap-4">
+      <span class="grid h-12 w-12 flex-none place-items-center rounded-xl {{if eq $d.Status.Key "ok"}}bg-ok/10{{else if eq $d.Status.Key "stretched"}}bg-warn/15{{else}}bg-serious/15{{end}}">{{levelIcon $d.Status "h-6 w-6"}}</span>
+      <div class="min-w-0">
+        <p class="eyebrow">Overall</p>
+        <h2 class="text-2xl font-semibold tracking-tight">{{$d.Headline}}</h2>
+        <p class="mt-1 text-sm muted">{{.StatusLine}}</p>
+      </div>
+    </div>
+    {{if $d.Drivers}}
+    <ul class="mt-5 divide-y divide-stone-100 dark:divide-white/5">
+      {{range $d.Drivers}}
+      <li class="flex items-start gap-3 py-3">
+        <span class="mt-1.5 h-2 w-2 flex-none rounded-full dot-{{.Level.Key}}"></span>
+        <div class="min-w-0 flex-1">
+          <p class="text-sm"><span class="font-medium">{{.Title}}</span> <span class="muted">· {{.Value}} {{.Unit}}</span></p>
+          {{if .Action}}<p class="mt-0.5 text-sm muted">{{.Action}}</p>{{end}}
+        </div>
+        {{template "chip" .Level}}
+      </li>
+      {{end}}
+    </ul>
+    {{else}}
+    <p class="mt-5 text-sm muted">Every indicator is inside its OK range.</p>
+    {{end}}
+  </div>
+
+  {{$t := $d.Tonight}}
+  <div class="card card-pad flex flex-col">
+    <p class="eyebrow">Tonight · {{$t.Weekday}}</p>
+    <div class="mt-2 flex items-baseline gap-2">
+      <span class="text-4xl font-semibold tracking-tight">{{hm $t.Night.Bedtime}}</span>
+      <span class="text-sm muted">bedtime</span>
+    </div>
+    <p class="mt-1 text-sm muted">{{icon "clock" "inline h-3.5 w-3.5 -mt-0.5"}} Wind-down {{hm $t.Night.WindDown}}{{if .Countdown}} · {{.Countdown}}{{end}}</p>
+    <div class="mt-4 rounded-xl bg-stone-50 p-3 dark:bg-white/5">
+      <div class="flex items-center justify-between gap-2">
+        <p class="text-xs font-medium uppercase tracking-wide muted">Pattern</p>
+        {{if ne $t.Risk.Key "none"}}<span class="chip-{{$t.Risk.Key}}">{{levelIcon $t.Risk "h-3.5 w-3.5"}}{{if eq $t.Risk.Key "ok"}}Usually on time{{else if eq $t.Risk.Key "stretched"}}Sometimes late{{else}}Often late{{end}}</span>{{end}}
+      </div>
+      <p class="mt-1.5 text-sm">{{$t.Forecast}}</p>
+      {{if $t.PeakHour}}<p class="mt-1 text-sm muted">Latest {{$t.Weekday}} prompt past bedtime: around {{$t.PeakHour}}.</p>{{end}}
+    </div>
+    <div class="mt-auto flex flex-wrap items-center gap-2 pt-5">
+      {{if $t.Closed}}
+        <p class="text-sm muted">Tonight is closed. klaigo stays quiet until morning.</p>
+      {{else}}
+        <a href="/dump" class="btn-primary">{{icon "pen" "h-4 w-4"}}Write tonight's dump</a>
+        {{if $t.InWindDown}}<form method="post" action="/skip"><button class="btn-ghost">Not tonight</button></form>{{end}}
+      {{end}}
+    </div>
+  </div>
+</section>
+
+<!-- Cognitive load -->
+{{$l := .LoadInd}}
+<section class="mt-4 grid gap-4 lg:grid-cols-5">
+  <div class="card card-pad lg:col-span-2">
+    <div class="flex items-center justify-between gap-2">
+      <p class="eyebrow">Estimated cognitive load</p>
+      {{template "chip" $l.Level}}
+    </div>
+    <div class="mt-3 flex items-baseline gap-2">
+      <span class="text-5xl font-semibold tracking-tight">{{$l.Value}}</span>
+      <span class="text-sm muted">projects' worth · limit {{$d.Limit}}</span>
+    </div>
+    <div class="relative mt-4 h-2.5 rounded-full bg-stone-100 dark:bg-white/10" role="img" aria-label="Load {{$l.Value}} against a limit of {{$d.Limit}}">
+      <div class="h-2.5 rounded-full {{if eq $l.Level.Key "ok"}}bg-ok{{else if eq $l.Level.Key "stretched"}}bg-warn{{else}}bg-serious{{end}}" style="width: {{.GaugePct}}%"></div>
+      <div class="absolute -top-1 h-4.5 w-0.5 rounded bg-stone-900 dark:bg-white" style="left: {{.LimitPct}}%; height: 18px"></div>
+    </div>
+    <p class="mt-1.5 text-xs muted" style="padding-left: calc({{.LimitPct}}% - 1.5rem)">your limit</p>
+    <ul class="mt-4 space-y-2.5">
+      {{range .Top}}
+      <li class="text-sm" data-tip="{{.Label}} · weight {{f2 .Weight}} · last typed {{ago .LastHuman}}{{range .Reasons}} · {{.}}{{end}}">
+        <div class="flex items-center justify-between gap-2"><span class="truncate font-medium">{{.Label}}</span><span class="tabular-nums muted">{{f2 .Weight}}</span></div>
+        <div class="mt-1 h-1.5 rounded-full bg-stone-100 dark:bg-white/10"><div class="h-1.5 rounded-full bg-accent dark:bg-accent-dark" style="width: {{pct100 .Weight}}%"></div></div>
+      </li>
+      {{end}}
+    </ul>
+    <a href="/projects" class="mt-5 inline-flex items-center gap-1 text-sm font-medium text-accent hover:underline dark:text-accent-dark">Open the project board {{icon "arrow" "h-4 w-4"}}</a>
+  </div>
+  <div class="card card-pad lg:col-span-3">
+    <div class="flex items-center justify-between">
+      <div>
+        <h3 class="font-semibold">Load over the last 4 weeks</h3>
+        <p class="text-sm muted">How many projects' worth you carried each day.</p>
+      </div>
+    </div>
+    <div class="mt-4">{{.LoadChart}}</div>
+    {{if $l.Action}}<p class="mt-3 text-sm muted">{{$l.Action}}</p>{{end}}
+  </div>
+</section>
+
+<!-- Indicators -->
+<section class="mt-10">
+  <div class="flex items-end justify-between">
+    <h2 class="text-lg font-semibold tracking-tight">Indicators</h2>
+    <a href="/method" class="text-sm text-accent hover:underline dark:text-accent-dark">How they are computed</a>
+  </div>
+  <div class="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    {{range .Others}}
+    <div class="card card-pad flex flex-col">
+      <div class="flex items-start justify-between gap-2">
+        <h3 class="text-sm font-medium">{{.Title}}</h3>
+        {{template "chip" .Level}}
+      </div>
+      <div class="mt-3 flex items-end justify-between gap-2">
+        <div>
+          <p class="text-3xl font-semibold tracking-tight">{{.Value}}</p>
+          <p class="text-xs muted">{{.Unit}}</p>
+        </div>
+        <div title="{{.SparkOf}}">{{spark .Spark}}</div>
+      </div>
+      <p class="mt-3 text-sm muted">{{.Detail}}</p>
+      {{if .Action}}<p class="mt-2 flex gap-1.5 text-sm">{{icon "arrow" "mt-0.5 h-4 w-4 flex-none text-accent dark:text-accent-dark"}}<span>{{.Action}}</span></p>{{end}}
+      <details class="group mt-auto pt-4">
+        <summary class="cursor-pointer text-xs font-medium text-stone-500 hover:text-stone-800 dark:hover:text-stone-200">{{icon "book" "inline h-3.5 w-3.5 -mt-0.5"}} Why this matters</summary>
+        <p class="mt-2 text-xs leading-relaxed muted">{{.Basis}}</p>
+        <p class="mt-1.5 text-xs">{{range $i, $r := .Refs}}{{if $i}} · {{end}}<a class="text-accent hover:underline dark:text-accent-dark" href="/method#{{$r}}">{{(ref $r).Short}}</a>{{end}}</p>
+      </details>
+    </div>
+    {{end}}
+  </div>
+</section>
+
+<!-- Patterns -->
+<section class="mt-10" id="patterns">
+  <h2 class="text-lg font-semibold tracking-tight">Patterns</h2>
+  <p class="mt-1 text-sm muted">When your evenings run late, and what your days look like. Hover any mark for details.</p>
+
+  <div class="mt-4 grid gap-4 lg:grid-cols-2">
+    <div class="card card-pad">
+      <h3 class="font-semibold">When your evenings end</h3>
+      <p class="text-sm muted">Last prompt you typed each night, against bedtime. Last 4 weeks.</p>
+      <div class="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs muted">
+        <span class="inline-flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-full" style="background: var(--series-1)"></span>Stopped before bedtime</span>
+        <span class="inline-flex items-center gap-1.5"><span class="h-2.5 w-2.5 rotate-45" style="background: var(--serious)"></span>Past bedtime</span>
+        <span class="inline-flex items-center gap-1.5"><span class="h-0.5 w-3.5 rounded" style="background: var(--ink-2)"></span>Bedtime</span>
+      </div>
+      <div class="mt-3">{{.StopChart}}</div>
+      <details class="mt-3"><summary class="cursor-pointer text-xs font-medium muted">Show as table</summary>
+        <table class="table-sm mt-2"><tr><th>Night</th><th>Last prompt</th><th>Bedtime</th><th>After bedtime</th></tr>
+        {{range $d.Nights}}<tr><td>{{day .Night.Evening}}</td><td>{{if .Prompts}}{{hm .Last}}{{else}}–{{end}}</td><td>{{hm .Night.Bedtime}}</td><td>{{.Late}}</td></tr>{{end}}
+        </table></details>
+    </div>
+
+    <div class="card card-pad">
+      <h3 class="font-semibold">When evenings run late</h3>
+      <p class="text-sm muted">Prompts you typed by weekday and half hour, last 8 weeks. The dark tick is bedtime.</p>
+      <div class="mt-3 flex items-center gap-2 text-xs muted">
+        <span>fewer</span>
+        <span class="flex gap-0.5"><span class="h-2.5 w-5 rounded-sm" style="background: var(--seq-1)"></span><span class="h-2.5 w-5 rounded-sm" style="background: var(--seq-2)"></span><span class="h-2.5 w-5 rounded-sm" style="background: var(--seq-3)"></span><span class="h-2.5 w-5 rounded-sm" style="background: var(--seq-4)"></span><span class="h-2.5 w-5 rounded-sm" style="background: var(--seq-5)"></span></span>
+        <span>more</span>
+      </div>
+      <div class="mt-3">{{.HeatChart}}</div>
+      <details class="mt-3" open><summary class="cursor-pointer text-xs font-medium muted">By weekday</summary>
+        <table class="table-sm mt-2"><tr><th>Evening</th><th>With prompts</th><th>Past bedtime</th><th>Latest prompt</th></tr>
+        {{range $d.Weekdays}}<tr><td>{{.Name}}</td><td>{{.Seen}}</td><td>{{.Overruns}}</td><td>{{if .Latest}}{{.Latest}}{{else}}–{{end}}</td></tr>{{end}}
+        </table></details>
+    </div>
+
+    <div class="card card-pad">
+      <h3 class="font-semibold">Hands-on hours per week</h3>
+      <p class="text-sm muted">Estimated from bursts of typed prompts. The dashed line is 55 hours.</p>
+      <div class="mt-4">{{.WeekChart}}</div>
+      <details class="mt-3"><summary class="cursor-pointer text-xs font-medium muted">Show as table</summary>
+        <table class="table-sm mt-2"><tr><th>Week of</th><th>Hours</th><th>Nights past bedtime</th></tr>
+        {{range $d.Weeks}}<tr><td>{{day .Start}}</td><td>{{f0 .Hours}}</td><td>{{.LateNights}}</td></tr>{{end}}
+        </table></details>
+    </div>
+
+    <div class="card card-pad">
+      <h3 class="font-semibold">Context switches per day</h3>
+      <p class="text-sm muted">Times your prompts moved to another project, last 14 days.</p>
+      <div class="mt-4">{{.DayChart}}</div>
+      <details class="mt-3"><summary class="cursor-pointer text-xs font-medium muted">Show as table</summary>
+        <table class="table-sm mt-2"><tr><th>Day</th><th>Switches</th><th>Projects</th><th>Prompts</th><th>Hours</th></tr>
+        {{range $d.Days}}<tr><td>{{day .Day}}</td><td>{{.Switches}}</td><td>{{.Projects}}</td><td>{{.Prompts}}</td><td>{{f1 .Hours}}</td></tr>{{end}}
+        </table></details>
+    </div>
+  </div>
+</section>
+
+<p class="mt-10 flex items-start gap-2 text-xs muted">{{icon "info" "mt-0.5 h-3.5 w-3.5 flex-none"}}
+  These indicators are proxies built from the times of prompts you typed. They do not measure sleep, stress or health, and the thresholds are starting points, not clinical cut-offs. <a href="/method" class="underline">How it works</a>.</p>
 {{template "foot" .}}{{end}}

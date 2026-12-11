@@ -1,28 +1,39 @@
 {{define "morning.html"}}{{template "head" .}}
-<h1>This morning</h1>
-{{if not (or .First .Decisions)}}
-<p class="muted">Nothing carried over.</p>
-{{else}}
-<div class="card">
-{{with .First}}
-  <div class="item">
-    <span>First step: {{.Text}}{{if .Project}} <span class="tag">{{.Project}}</span>{{end}}</span>
-    <form method="post" action="/items/{{.ID}}" class="row">
-      <button name="resolution" value="done">Done</button>
-      <button name="resolution" value="dropped" class="link">Drop</button>
+<div class="mx-auto max-w-2xl">
+  <p class="eyebrow">{{.Today}}</p>
+  <h1 class="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">This morning</h1>
+  {{if not (or .First .Decisions)}}
+  <div class="card card-pad mt-6 text-center">
+    <span class="mx-auto grid h-10 w-10 place-items-center rounded-xl bg-stone-100 dark:bg-white/10">{{icon "sun" "h-5 w-5"}}</span>
+    <p class="mt-3 muted">Nothing carried over.</p>
+  </div>
+  {{else}}
+  {{with .First}}
+  <div class="card card-pad mt-6">
+    <p class="eyebrow">First step</p>
+    <p class="mt-2 text-xl font-medium">{{.Text}}</p>
+    {{if .Project}}<p class="mt-1 text-sm muted">{{.Project}}</p>{{end}}
+    <form method="post" action="/items/{{.ID}}" class="mt-4 flex gap-2">
+      <button name="resolution" value="done" class="btn-primary">{{icon "check" "h-4 w-4"}}Done</button>
+      <button name="resolution" value="dropped" class="btn-ghost">Drop</button>
     </form>
   </div>
-{{end}}
-{{range .Decisions}}
-  <div class="item">
-    <span>Open decision: {{.Text}}</span>
-    <form method="post" action="/items/{{.ID}}" class="row">
-      <button name="resolution" value="done">Decided</button>
-      <button name="resolution" value="dropped" class="link">Drop</button>
-    </form>
+  {{end}}
+  {{if .Decisions}}
+  <div class="card mt-4 divide-y divide-stone-100 dark:divide-white/5">
+    <p class="eyebrow px-5 pt-5 pb-2 sm:px-6">Open decisions</p>
+    {{range .Decisions}}
+    <div class="flex flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-6">
+      <p>{{.Text}}</p>
+      <form method="post" action="/items/{{.ID}}" class="flex gap-2">
+        <button name="resolution" value="done" class="btn-outline py-1.5">Decided</button>
+        <button name="resolution" value="dropped" class="btn-ghost py-1.5">Drop</button>
+      </form>
+    </div>
+    {{end}}
   </div>
-{{end}}
+  {{end}}
+  <p class="mt-4 text-sm muted">Items nobody acts on leave this view after seven days and stay in history.</p>
+  {{end}}
 </div>
-<p class="muted small">Items nobody acts on leave this view after seven days and stay in history.</p>
-{{end}}
 {{template "foot" .}}{{end}}

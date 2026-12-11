@@ -1,48 +1,55 @@
 {{define "dump.html"}}{{template "head" .}}
-<h1>Brain dump</h1>
-<p class="muted small">Bedtime {{hm .Bedtime}}. About five minutes. Write whatever is still in your head; nothing here is sent anywhere. <span id="elapsed"></span></p>
+<div class="mx-auto max-w-2xl">
+  <p class="eyebrow">Tonight · bedtime {{hm .Bedtime}}</p>
+  <h1 class="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">Brain dump</h1>
+  <p class="mt-2 text-sm muted">About five minutes. Write whatever is still in your head. Nothing here leaves this machine, and no agent reads it. <span id="elapsed" class="tabular-nums"></span></p>
 
-<form method="post" action="/dump" id="dumpform">
-  <input type="hidden" name="dump" value="{{.DumpID}}">
-  <label for="body" id="prompt1">Anything you're afraid to forget?</label>
-  <textarea id="body" name="body" autofocus></textarea>
-  <p class="muted small" id="prompt2" hidden>Anything you're still turning over?</p>
+  <form method="post" action="/dump" id="dumpform" class="mt-6 space-y-6">
+    <input type="hidden" name="dump" value="{{.DumpID}}">
+    <div class="card p-1.5">
+      <label for="body" class="block px-4 pt-3 text-sm font-medium" id="prompt1">Anything you're afraid to forget?</label>
+      <textarea id="body" name="body" rows="12" autofocus class="block w-full resize-y border-0 bg-transparent px-4 py-3 text-[15px] leading-7 placeholder:text-stone-400 focus:ring-0" placeholder="Start anywhere."></textarea>
+      <p id="prompt2" hidden class="border-t border-stone-100 px-4 py-3 text-sm muted dark:border-white/5">Anything you're still turning over?</p>
+    </div>
 
-  <label for="first_step">First step tomorrow</label>
-  <div class="grid2">
-    <input type="text" id="first_step" name="first_step" maxlength="200" placeholder="One concrete step">
-    <select name="first_project" aria-label="Project for the first step">
-      <option value="0">No project</option>
-      {{range .Projects}}<option value="{{.ID}}">{{.Label}}</option>{{end}}
-    </select>
-  </div>
+    <div class="card card-pad space-y-5">
+      <div>
+        <label for="first_step" class="block text-sm font-medium">First step tomorrow</label>
+        <div class="mt-2 grid gap-2 sm:grid-cols-[1fr_12rem]">
+          <input id="first_step" name="first_step" maxlength="200" placeholder="One concrete step" class="field">
+          <select name="first_project" aria-label="Project for the first step" class="field">
+            <option value="0">No project</option>
+            {{range .Projects}}<option value="{{.ID}}">{{.Label}}</option>{{end}}
+          </select>
+        </div>
+      </div>
+      <div>
+        <p class="text-sm font-medium">Decisions still open <span class="font-normal muted">· up to three, optional</span></p>
+        <div class="mt-2 space-y-2">
+          <input name="decision1" maxlength="200" aria-label="Open decision 1" class="field">
+          <input name="decision2" maxlength="200" aria-label="Open decision 2" class="field">
+          <input name="decision3" maxlength="200" aria-label="Open decision 3" class="field">
+        </div>
+      </div>
+    </div>
 
-  <label>Decisions still open <span class="muted">(up to three, optional)</span></label>
-  <input type="text" name="decision1" maxlength="200" aria-label="Open decision 1">
-  <input type="text" name="decision2" maxlength="200" aria-label="Open decision 2" style="margin-top:8px">
-  <input type="text" name="decision3" maxlength="200" aria-label="Open decision 3" style="margin-top:8px">
-
-  <div class="actions">
-    <button type="submit" class="primary">Park it</button>
-    <button type="submit" class="link" formaction="/skip" formnovalidate>Not tonight</button>
-  </div>
-</form>
-
+    <div class="flex items-center gap-3">
+      <button type="submit" class="btn-primary px-5">{{icon "moon" "h-4 w-4"}}Park it for tonight</button>
+      <button type="submit" formaction="/skip" formnovalidate class="btn-ghost">Not tonight</button>
+    </div>
+  </form>
+</div>
 <script>
 (function () {
   var start = Date.now() - {{.Elapsed}} * 1000;
-  var el = document.getElementById("elapsed");
-  var p2 = document.getElementById("prompt2");
-  var body = document.getElementById("body");
+  var el = document.getElementById("elapsed"), p2 = document.getElementById("prompt2"), body = document.getElementById("body");
   var key = "klaigo-draft-{{.DumpID}}";
   try { var d = localStorage.getItem(key); if (d) body.value = d; } catch (e) {}
   body.addEventListener("input", function () { try { localStorage.setItem(key, body.value); } catch (e) {} });
-  document.getElementById("dumpform").addEventListener("submit", function () {
-    try { localStorage.removeItem(key); } catch (e) {}
-  });
+  document.getElementById("dumpform").addEventListener("submit", function () { try { localStorage.removeItem(key); } catch (e) {} });
   function tick() {
     var m = Math.floor((Date.now() - start) / 60000);
-    el.textContent = m < 1 ? "" : m + " min.";
+    el.textContent = m < 1 ? "" : m + " min so far.";
     if (Date.now() - start > 120000 && body.value.trim().length > 0) p2.hidden = false;
   }
   tick(); setInterval(tick, 15000);
@@ -51,12 +58,17 @@
 {{template "foot" .}}{{end}}
 
 {{define "closed.html"}}{{template "head" .}}
-{{if .Skipped}}
-<p class="closing">Not tonight. Nothing else to do.</p>
-{{else if .First}}
-<p class="closing">Parked. Tomorrow starts with {{.First}}.</p>
-{{else}}
-<p class="closing">Parked.</p>
-{{end}}
-<p class="muted">klaigo is quiet until morning.</p>
+<div class="mx-auto mt-10 max-w-lg text-center sm:mt-20">
+  <span class="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-stone-900 text-white dark:bg-white dark:text-stone-900">{{icon "moon" "h-6 w-6"}}</span>
+  {{if .Skipped}}
+  <h1 class="mt-6 text-2xl font-semibold tracking-tight">Not tonight.</h1>
+  <p class="mt-2 muted">Nothing else to do.</p>
+  {{else if .First}}
+  <h1 class="mt-6 text-2xl font-semibold tracking-tight">Parked.</h1>
+  <p class="mt-2 text-lg">Tomorrow starts with {{.First}}.</p>
+  {{else}}
+  <h1 class="mt-6 text-2xl font-semibold tracking-tight">Parked.</h1>
+  {{end}}
+  <p class="mt-6 text-sm muted">klaigo stays quiet until morning.</p>
+</div>
 {{template "foot" .}}{{end}}

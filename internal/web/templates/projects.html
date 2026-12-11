@@ -1,67 +1,115 @@
 {{define "projects.html"}}{{template "head" .}}
-<h1>Projects</h1>
-<p>You are carrying about {{f1 .Total}} projects' worth. Active: {{.Active}}. Your limit: {{.Limit}}.</p>
-<p class="muted small">Each project counts up to 1, by how recently you typed in it (halving every {{.HalfLife}} idle days),
-how many days you worked on it this month, whether its repository holds unfinished work, and your decision.
-Parked counts a quarter; killed, done and "not a project" count nothing.</p>
-{{if .Stale}}<p>{{.Stale}} active projects have not been touched for more than 14 days and have no decision.</p>{{end}}
-
-{{$all := .Projects}}
-{{range .Projects}}
-<div class="card">
-  <div class="row" style="justify-content:space-between">
-    <strong>{{.Label}}</strong>
-    <span class="row"><span class="tag">{{.State}}{{if .Note}}: {{.Note}}{{end}}</span> <span class="tag">{{f2 .Weight}}</span></span>
+<div class="flex flex-wrap items-end justify-between gap-4">
+  <div>
+    <p class="eyebrow">Project board</p>
+    <h1 class="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">{{f1 .Total}} projects' worth</h1>
+    <p class="mt-1 text-sm muted">{{.Active}} active · limit {{.Limit}}{{if .Stale}} · {{.Stale}} idle for over 14 days without a decision{{end}}</p>
   </div>
-  <p class="muted small">Last typed {{ago .LastHuman}} · {{.ActiveDays}} days this month · {{.Harnesses}}{{if .Reasons}} · {{join .Reasons "; "}}{{end}}</p>
-  <p class="muted small">{{range $i, $d := .Dirs}}{{if $i}}, {{end}}{{$d}}{{end}}</p>
-  <details>
-    <summary>Decide</summary>
-    {{if ne .State "active"}}
-    <form method="post" action="/projects/{{.ID}}" class="row" style="margin-top:8px">
-      <button name="action" value="active">Make active again</button>
-    </form>
-    {{end}}
-    {{if ne .State "parked"}}
-    <form method="post" action="/projects/{{.ID}}" style="margin-top:8px">
-      <label for="park{{.ID}}">Park: restart when…</label>
-      <div class="row"><input type="text" id="park{{.ID}}" name="note" required maxlength="200" style="flex:1">
-      <button name="action" value="parked">Park</button></div>
-    </form>
-    {{end}}
-    {{if ne .State "killed"}}
-    <form method="post" action="/projects/{{.ID}}" style="margin-top:8px">
-      <label for="kill{{.ID}}">Kill: reason</label>
-      <div class="row"><input type="text" id="kill{{.ID}}" name="note" required maxlength="200" style="flex:1">
-      <button name="action" value="killed">Kill</button></div>
-    </form>
-    {{end}}
-    {{if ne .State "done"}}
-    <form method="post" action="/projects/{{.ID}}" class="row" style="margin-top:8px">
-      <button name="action" value="done">Finished</button>
-      <input type="hidden" name="note" value="">
-    </form>
-    <form method="post" action="/projects/{{.ID}}" class="row" style="margin-top:8px">
-      <input type="hidden" name="note" value="not a project">
-      <button name="action" value="done" class="link">Not a project (a folder I just ran an agent in)</button>
-    </form>
-    {{end}}
-    <form method="post" action="/projects/{{.ID}}" style="margin-top:8px">
-      <label for="label{{.ID}}">Rename</label>
-      <div class="row"><input type="text" id="label{{.ID}}" name="label" value="{{.Label}}" maxlength="80" style="flex:1">
-      <button name="action" value="rename">Rename</button></div>
-    </form>
-    {{$me := .ID}}
-    <form method="post" action="/projects/{{.ID}}" style="margin-top:8px">
-      <label for="merge{{.ID}}">Merge into</label>
-      <div class="row"><select id="merge{{.ID}}" name="into" style="flex:1">
-        {{range $all}}{{if ne .ID $me}}<option value="{{.ID}}">{{.Label}}</option>{{end}}{{end}}
-      </select>
-      <button name="action" value="merge">Merge</button></div>
-    </form>
-  </details>
+  <div class="flex flex-wrap items-center gap-2">
+    <label for="q" class="sr-only">Filter projects</label>
+    <input id="q" type="search" placeholder="Filter" class="field w-40 py-1.5 text-sm">
+    <label for="sort" class="text-sm muted">Sort by</label>
+    <select id="sort" class="field w-auto py-1.5 pr-8 text-sm">
+      <option value="load">Load</option>
+      <option value="last">Last typed</option>
+      <option value="wip">Unfinished work</option>
+      <option value="days">Days worked this month</option>
+      <option value="name">Name</option>
+    </select>
+  </div>
 </div>
-{{else}}
-<p class="muted">No sessions seen in the last 90 days.</p>
-{{end}}
+<p class="mt-3 max-w-3xl text-sm muted">Columns sort projects by how much unfinished work sits in their repository: uncommitted files, commits on no remote and extra worktrees. A card's bar is its share of your load.</p>
+
+<div class="mt-6 -mx-4 flex snap-x gap-4 overflow-x-auto px-4 pb-4 sm:-mx-6 sm:px-6 lg:mx-0 lg:px-0">
+  {{range .Columns}}
+  <section class="w-72 flex-none snap-start" data-col="{{.Key}}">
+    <div class="mb-3 flex items-center justify-between px-1">
+      <h2 class="text-sm font-semibold" title="{{.Hint}}">{{.Title}}</h2>
+      <span class="rounded-full bg-stone-200/70 px-2 py-0.5 text-xs font-medium tabular-nums dark:bg-white/10">{{len .Cards}}</span>
+    </div>
+    <div class="flex min-h-[6rem] flex-col gap-3 rounded-2xl bg-stone-100/70 p-2 dark:bg-white/[0.03]" data-cards>
+      {{range .Cards}}
+      <article class="card p-4 {{if ne .State "active"}}opacity-75{{end}}" data-name="{{lower .Label}}" data-load="{{f2 .Weight}}" data-last="{{.LastHuman.Unix}}" data-wip="{{.WIP}}" data-days="{{.ActiveDays}}">
+        <div class="flex items-start justify-between gap-2">
+          <h3 class="min-w-0 truncate font-medium" title="{{range .Dirs}}{{.}} {{end}}">{{.Label}}</h3>
+          <span class="tabular-nums text-sm muted" data-tip="Weight {{f2 .Weight}}: recency {{f2 .Recency}} × engagement {{f2 .Engagement}} × openness {{f2 .Openness}} × decision {{f2 .Decision}}">{{f2 .Weight}}</span>
+        </div>
+        <div class="mt-2 h-1.5 rounded-full bg-stone-100 dark:bg-white/10"><div class="h-1.5 rounded-full bg-accent dark:bg-accent-dark" style="width: {{pct100 .Weight}}%"></div></div>
+        <p class="mt-2.5 text-xs muted">Typed {{ago .LastHuman}} · {{.ActiveDays}} days this month</p>
+        {{if ge .Dirty 0}}
+        <div class="mt-2 flex flex-wrap gap-1.5 text-xs">
+          {{if gt .Dirty 0}}<span class="chip-none" data-tip="Uncommitted files">{{icon "file" "h-3 w-3"}}{{.Dirty}}</span>{{end}}
+          {{if gt .Ahead 0}}<span class="chip-none" data-tip="Commits on no remote">{{icon "upload" "h-3 w-3"}}{{.Ahead}}</span>{{end}}
+          {{if gt .Worktrees 0}}<span class="chip-none" data-tip="Extra worktrees">{{icon "branch" "h-3 w-3"}}{{.Worktrees}}</span>{{end}}
+          {{if eq .WIP 0}}<span class="chip-ok">{{icon "check" "h-3 w-3 text-ok"}}clean</span>{{end}}
+        </div>
+        {{end}}
+        <div class="mt-2 flex flex-wrap items-center gap-1.5">
+          {{range split .Harnesses}}<span class="rounded bg-stone-100 px-1.5 py-0.5 text-[11px] font-medium text-stone-600 dark:bg-white/10 dark:text-stone-300">{{.}}</span>{{end}}
+          {{if ne .State "active"}}<span class="text-xs muted">{{.State}}{{if .Note}}: {{.Note}}{{end}}</span>{{end}}
+        </div>
+        <details class="mt-3 border-t border-stone-100 pt-2 dark:border-white/5">
+          <summary class="cursor-pointer text-xs font-medium text-stone-500 hover:text-stone-800 dark:hover:text-stone-200">Decide</summary>
+          <div class="mt-2 space-y-2">
+            {{if ne .State "active"}}
+            <form method="post" action="/projects/{{.ID}}"><button name="action" value="active" class="btn-outline w-full py-1.5 text-xs">Make active again</button></form>
+            {{end}}
+            {{if ne .State "parked"}}
+            <form method="post" action="/projects/{{.ID}}" class="flex gap-1.5">
+              <input name="note" required maxlength="200" placeholder="Restart when…" aria-label="Restart condition" class="field py-1 text-xs">
+              <button name="action" value="parked" class="btn-outline px-2.5 py-1 text-xs">Park</button>
+            </form>
+            {{end}}
+            {{if ne .State "killed"}}
+            <form method="post" action="/projects/{{.ID}}" class="flex gap-1.5">
+              <input name="note" required maxlength="200" placeholder="Reason" aria-label="Reason to kill" class="field py-1 text-xs">
+              <button name="action" value="killed" class="btn-outline px-2.5 py-1 text-xs">Kill</button>
+            </form>
+            {{end}}
+            {{if ne .State "done"}}
+            <div class="flex gap-1.5">
+              <form method="post" action="/projects/{{.ID}}" class="flex-1"><input type="hidden" name="note" value=""><button name="action" value="done" class="btn-outline w-full py-1 text-xs">Finished</button></form>
+              <form method="post" action="/projects/{{.ID}}" class="flex-1"><input type="hidden" name="note" value="not a project"><button name="action" value="done" class="btn-outline w-full py-1 text-xs" title="A folder you only ran an agent in">Not a project</button></form>
+            </div>
+            {{end}}
+            <form method="post" action="/projects/{{.ID}}" class="flex gap-1.5">
+              <input name="label" value="{{.Label}}" maxlength="80" aria-label="New name" class="field py-1 text-xs">
+              <button name="action" value="rename" class="btn-outline px-2.5 py-1 text-xs">Rename</button>
+            </form>
+            {{$me := .ID}}
+            <form method="post" action="/projects/{{.ID}}" class="flex gap-1.5">
+              <select name="into" aria-label="Merge into" class="field py-1 text-xs">{{range $.All}}{{if ne .ID $me}}<option value="{{.ID}}">{{.Label}}</option>{{end}}{{end}}</select>
+              <button name="action" value="merge" class="btn-outline px-2.5 py-1 text-xs">Merge</button>
+            </form>
+          </div>
+        </details>
+      </article>
+      {{else}}
+      <p class="px-2 py-6 text-center text-xs muted">Nothing here</p>
+      {{end}}
+    </div>
+  </section>
+  {{end}}
+</div>
+
+<script>
+(function () {
+  var sel = document.getElementById("sort"), q = document.getElementById("q");
+  try { var saved = localStorage.getItem("klaigo-sort"); if (saved) sel.value = saved; } catch (e) {}
+  function key(el, by) {
+    if (by === "name") return el.dataset.name;
+    return -parseFloat(el.dataset[by] || "0");
+  }
+  function apply() {
+    var by = sel.value, term = (q.value || "").toLowerCase();
+    try { localStorage.setItem("klaigo-sort", by); } catch (e) {}
+    document.querySelectorAll("[data-cards]").forEach(function (col) {
+      var cards = Array.prototype.slice.call(col.querySelectorAll("article"));
+      cards.sort(function (a, b) { var ka = key(a, by), kb = key(b, by); return ka < kb ? -1 : ka > kb ? 1 : 0; });
+      cards.forEach(function (c) { c.hidden = term && c.dataset.name.indexOf(term) < 0; col.appendChild(c); });
+    });
+  }
+  sel.addEventListener("change", apply); q.addEventListener("input", apply); apply();
+})();
+</script>
 {{template "foot" .}}{{end}}
